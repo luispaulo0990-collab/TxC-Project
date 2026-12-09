@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Sparkles, Palette, KeyRound, FolderTree, CalendarRange, ArrowLeft, ArrowRight, Check, X } from "lucide-react";
+import { Sparkles, Undo2, Flag, CalendarClock, Rows3, LayoutGrid, Crosshair, ArrowLeft, ArrowRight, Check, X } from "lucide-react";
 import { supabasePublic } from "../../utils/supabaseClient";
 import { ORANGE, ORANGE_HOVER, INK, FONT, FONT_DISPLAY, THEME, RADIUS, SHADOW, OVERLAY } from "../../constants/theme";
 import { LogoUnita } from "../common/LogoUnita";
@@ -9,63 +9,81 @@ import { LogoUnita } from "../common/LogoUnita";
  * Para mostrar uma trilha nova no futuro, troque NOVIDADES_VERSAO e os passos.
  * A versão vista fica em public.profiles.novidades_vistas (migration_novidades_vistas.sql).
  */
-export const NOVIDADES_VERSAO = "2026-11-v2";
+export const NOVIDADES_VERSAO = "2026-12-v3";
 
-const passos = (podeOrganizar) => [
+const passos = (podeEditar) => [
   {
     icon: Sparkles,
     eyebrow: "Novidades",
-    titulo: "O Tempo × Caminho foi atualizado",
-    texto: "Preparamos algumas melhorias para o seu dia a dia. Veja em menos de um minuto o que mudou.",
-    itens: ["Visual novo", "Login com Microsoft 365", "Pastas de obras", "Dezembro e janeiro completos"],
+    titulo: "O gráfico TxC ganhou novas funções",
+    texto: "Mais controle no planejamento e novas formas de enxergar o cronograma. Veja em um minuto.",
+    itens: ["Desfazer (Ctrl+Z)", "Marcos", "Ocultar meses passados", "Linhas personalizadas", "Gantt, Escadinha e Prédinho", "Modo Foco"],
   },
   {
-    icon: Palette,
-    eyebrow: "1 de 4 · Visual",
-    titulo: "Visual novo, mesmas funções",
-    texto: "O app segue o padrão visual mais recente da Unità: mais limpo, com melhor leitura e uso do espaço.",
+    icon: Undo2,
+    eyebrow: "1 de 6 · Edição",
+    titulo: "Desfazer, velocidade e texto da linha",
+    texto: podeEditar
+      ? "Errou? Volte atrás. E ajuste as linhas com mais precisão."
+      : "Quem planeja ganhou mais precisão para ajustar as linhas.",
     itens: [
-      "Nada mudou de lugar: menus, gráfico e painéis continuam onde estavam.",
-      "O tema claro/escuro continua no menu lateral.",
+      "Ctrl+Z desfaz e Ctrl+Y refaz (também pelos botões ↶ ↷ ao lado do Zoom).",
+      "Os botões de velocidade (+0,1, 2,0/mês…) agora aplicam exatamente o ritmo pedido.",
+      "Arraste o nome da atividade para posicioná-lo ao longo da linha.",
     ],
   },
   {
-    icon: KeyRound,
-    eyebrow: "2 de 4 · Acesso",
-    titulo: "Entrar com Microsoft 365",
-    texto: "Agora o acesso é feito com a sua conta corporativa da Unità, a mesma do Outlook e do Teams.",
+    icon: Flag,
+    eyebrow: "2 de 6 · Marcos",
+    titulo: "Marcos no cronograma",
+    texto: "Linhas verticais com nome e data para os momentos importantes da obra.",
     itens: [
-      "Clique em Entrar → Entrar com Microsoft.",
-      "Não é preciso decorar outra senha.",
-      "Sem login, o app continua aberto para consulta como visualizador.",
+      "Cadastre na aba Marcos, ao lado de Atividades e Estrutura.",
+      "Use uma data fixa ou vincule ao início/fim de uma atividade: o marco acompanha a atividade.",
     ],
   },
   {
-    icon: FolderTree,
-    eyebrow: "3 de 4 · Tela inicial",
-    titulo: "Obras organizadas em pastas",
-    texto: "A tela inicial agora pode agrupar as obras em pastas, por incorporador ou empreendimento.",
-    itens: podeOrganizar
-      ? [
-          "Crie pastas em Nova pasta. O app sugere os incorporadores já cadastrados.",
-          "Para mover uma obra, use o botão Mover no card ou arraste o card até a pasta.",
-          "Excluir uma pasta não exclui obras: elas voltam para Suas Obras.",
-        ]
-      : [
-          "Clique em uma pasta para ver as obras dela.",
-          "Use Suas Obras, no topo, para voltar.",
-          "As abas Ativas / Arquivadas / Todas valem dentro de cada pasta.",
-        ],
+    icon: CalendarClock,
+    eyebrow: "3 de 6 · Linha do tempo",
+    titulo: "Ocultar meses passados",
+    texto: "Foque no que vem pela frente: o gráfico pode começar no mês atual.",
+    itens: [
+      "Botão Ocultar meses passados, na barra do gráfico.",
+      "A escolha fica salva na obra e vale para todos.",
+      "Linhas que começaram antes continuam com a mesma inclinação.",
+    ],
   },
   {
-    icon: CalendarRange,
-    eyebrow: "4 de 4 · Calendário",
-    titulo: "Dezembro e janeiro completos",
-    texto: "O gráfico passa a mostrar dezembro e janeiro inteiros, com todas as semanas, como os outros meses.",
+    icon: Rows3,
+    eyebrow: "4 de 6 · Estrutura",
+    titulo: "Linhas personalizadas",
+    texto: "Além de Fundação, Térreo, Cobertura e Tampa, crie faixas com o nome que precisar.",
     itens: [
-      "O app não aplica mais recesso automático no fim e no início do ano.",
-      "Quem decide se as atividades acontecem nesse período é o planejamento.",
-      "Finais de semana e feriados nacionais continuam valendo.",
+      "Aba Estrutura → + Linha personalizada (ex.: Infra, Elevadores).",
+      "Escolha acima ou abaixo de qual pavimento ela entra.",
+    ],
+  },
+  {
+    icon: LayoutGrid,
+    eyebrow: "5 de 6 · Visualizações",
+    titulo: "Gantt, Escadinha e Prédinho",
+    texto: "O mesmo cronograma, em outros formatos. Troque no seletor Estilo, acima do gráfico.",
+    itens: [
+      "Gantt: uma barra por atividade.",
+      "Escadinha: um bloco por pavimento.",
+      "Prédinho: o prédio numa data, com a atividade em andamento em cada pavimento.",
+      "Passe o mouse para ver detalhes e clique para abrir as especificações.",
+      "Exporte qualquer estilo em Excel ou PNG pelo botão Exportar.",
+    ],
+  },
+  {
+    icon: Crosshair,
+    eyebrow: "6 de 6 · Análise",
+    titulo: "Modo Foco",
+    texto: "Para ler o gráfico sem se perder entre linhas e colunas.",
+    itens: [
+      "Ligue o botão Foco na barra do gráfico.",
+      "O pavimento e a data sob o mouse ficam destacados, com o nome e a data num rótulo.",
     ],
   },
 ];

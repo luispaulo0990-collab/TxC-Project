@@ -28,6 +28,7 @@ import { ModalImportMenu } from "./components/modals/ModalImportMenu";
 import { ModalImportar } from "./components/modals/ModalImportar";
 import { ModalExport } from "./components/modals/ModalExport";
 import { VisualizacoesAlternativas } from "./components/chart/VisualizacoesAlternativas";
+import { tabelaDaVisualizacao, svgDaVisualizacao, NOMES_ESTILO } from "./utils/visualizacoesUtils";
 import { ModalGerar } from "./components/modals/ModalGerar";
 import { ModalLinhaPersonalizada } from "./components/modals/ModalLinhaPersonalizada";
 import { ModalReplicar } from "./components/modals/ModalReplicar";
@@ -44,7 +45,7 @@ import { lerRetornoLoginDaUrl, concluirLoginMicrosoft } from "./utils/authMicros
 import { usePermissao } from "./hooks/usePermissao";
 import { ModalConfirmarExclusao } from "./components/modals/ModalConfirmarExclusao";
 import { NovidadesTour } from "./components/modals/NovidadesTour";
-import { Loader2 } from "lucide-react";
+import { Loader2, Download } from "lucide-react";
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -75,6 +76,7 @@ export default function App() {
   const [exibirCruzamentos, setExibirCruzamentos] = useState(true);
   const [telaCheia, setTelaCheia] = useState(false);
   const [estiloGrafico, setEstiloGrafico] = useState("txc"); // txc | gantt | escadinha | predinho
+  const [dataFoto, setDataFoto] = useState(() => iso(hoje())); // data do Prédinho (tela e exportação)
 
   // ─── Modo Tela Cheia ───────────────────────────────────────
   // Coloca o app inteiro em fullscreen do navegador (mesmo comportamento da apresentação).
@@ -1423,6 +1425,23 @@ export default function App() {
 
   /* ─── Exportação (Exclusivamente Excel e PNG) ───────────────── */
   const doExport = (formato, nomeBase) => {
+    // Gantt / Escadinha / Prédinho: exporta o que está na tela nos mesmos formatos do TxC
+    if (estiloGrafico !== "txc") {
+      const dataMs = new Date(dataFoto + "T00:00:00").getTime();
+      const sufixo = `${nomeBase || proj.nome || "tempo-x-caminho"} - ${NOMES_ESTILO[estiloGrafico]}`;
+      if (formato === "xlsx") {
+        const linhas = tabelaDaVisualizacao(estiloGrafico, ativVisiveis, rows, rowIdx, dataMs);
+        exportarExcel({ proj, rows, rowIdx, metrica, pavimentoHoje, nomeBase: sufixo, flash, abaExtra: { nome: NOMES_ESTILO[estiloGrafico], linhas } });
+      } else if (formato === "png") {
+        const { svg, width, height } = svgDaVisualizacao({
+          estilo: estiloGrafico, atividades: ativVisiveis, rows, rowIdx, rowH, xOf, chartW, meses, dataMs,
+          titulo: proj.nome || "Tempo × Caminho",
+        });
+        exportarPNG({ svgString: svg, width, height, surfaceColor: "#FFFFFF", nomeBase: sufixo, flash });
+      }
+      return;
+    }
+
     if (formato === "xlsx") {
       exportarExcel({ proj, rows, rowIdx, metrica, pavimentoHoje, nomeBase, flash });
       return;
@@ -1885,11 +1904,18 @@ export default function App() {
                     {l}
                   </button>
                 ))}
+                {estiloGrafico !== "txc" && permissoes.podeExportar && (
+                  <button type="button" onClick={() => setModal("exportar")} title="Exportar esta visualização em Excel (.xlsx) ou Imagem (.png)"
+                    className="ml-auto px-2.5 py-0.5 rounded-md font-semibold cursor-pointer flex items-center gap-1.5"
+                    style={{ background: T.raised, color: T.text, border: `1px solid ${T.line}` }}>
+                    <Download size={12} style={{ color: "#059669" }} /> Exportar
+                  </button>
+                )}
               </div>
               {estiloGrafico !== "txc" ? (
                 <VisualizacoesAlternativas T={T} estilo={estiloGrafico} rows={rows} rowIdx={rowIdx} rowH={rowH}
-                  xOf={xOf} chartW={chartW} meses={meses} atividades={ativVisiveis}
-                  selId={selId} onSelecionar={(id) => { setSelId(id); setShowProps(true); }} />
+                  xOf={xOf} chartW={chartW} meses={meses} atividades={ativVisiveis} dataFoto={dataFoto} setDataFoto={setDataFoto}
+                  selId={selId} onSelecionar={(id) => { setSelId(id); if (id) setShowProps(true); }} />
               ) : (
               <FlowlineChart
                 T={T}

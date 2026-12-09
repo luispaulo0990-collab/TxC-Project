@@ -14,6 +14,7 @@ import {
 } from "../../constants/theme";
 import { D, fmtBR, diffDays, hoje, calcularDiasProdutivos } from "../../utils/dateUtils";
 import { contraste, posicaoRotulo } from "../../utils/geometryUtils";
+import { dataDeX } from "../../utils/timelineUtils";
 import {
   AlertTriangle,
   Eye,
@@ -34,6 +35,7 @@ import {
   Undo2,
   Redo2,
   CalendarClock,
+  Crosshair,
 } from "lucide-react";
 
 // ── Flags de Exibição de Linhas Temporais ──
@@ -141,6 +143,8 @@ export const FlowlineChart = ({
   qtdDesfazer = 0,
   qtdRefazer = 0,
 }) => {
+  const [foco, setFoco] = React.useState(false);
+  const [alvo, setAlvo] = React.useState(null); // { x, row, data } no modo Foco
   const dataHoje = hoje();
   const xHoje = xOf(dataHoje);
 
@@ -216,6 +220,26 @@ export const FlowlineChart = ({
               </span>
             </button>
           )}
+
+          {/* Modo Foco (como "focus cell"): destaca pavimento e data sob o mouse */}
+          <button
+            type="button"
+            onClick={() => { setFoco((f) => !f); setAlvo(null); }}
+            className="px-2.5 py-1 text-xs flex items-center gap-1.5 rounded-lg transition-all font-semibold cursor-pointer"
+            style={{
+              background: foco ? "rgba(254, 80, 0, 0.12)" : T.raised,
+              border: `1px solid ${foco ? "rgba(254, 80, 0, 0.35)" : T.line}`,
+              color: foco ? ORANGE : T.muted,
+            }}
+            title="Destaca a linha do pavimento e a coluna da data sob o mouse, para facilitar a leitura"
+          >
+            <Crosshair size={13} style={{ color: foco ? ORANGE : T.dim }} />
+            <span>Foco</span>
+            <span className="text-[9px] px-1.5 py-0.2 rounded-full font-bold uppercase tracking-wider"
+              style={{ background: foco ? ORANGE : "rgba(0,0,0,0.08)", color: foco ? "#fff" : T.dim }}>
+              {foco ? "ON" : "OFF"}
+            </span>
+          </button>
 
           {/* Ocultar meses passados: preferência salva na obra (vale para todos) */}
           {onAlternarMesesPassados && (podeEditar || ocultarMesesPassados) && (
@@ -588,7 +612,7 @@ export const FlowlineChart = ({
                         style={{
                           height: rowH,
                           borderBottom: `0.5px solid ${T.row}`,
-                          background: r.tipo === "TIPO" ? T.labelBg : T.labelBgAlt,
+                          background: foco && alvo && rows[alvo.row]?.id === r.id ? "rgba(254, 80, 0, 0.18)" : r.tipo === "TIPO" ? T.labelBg : T.labelBgAlt,
                         }}
                       >
                         <span
@@ -624,9 +648,20 @@ export const FlowlineChart = ({
               width={chartW}
               height={chartH}
               style={{ display: "block", background: T.surface }}
-              onPointerMove={onMove}
+              onPointerMove={(e) => {
+                onMove(e);
+                if (foco) {
+                  const rc = e.currentTarget.getBoundingClientRect();
+                  const x = e.clientX - rc.left;
+                  const row = Math.max(0, Math.min(rows.length - 1, Math.floor((e.clientY - rc.top) / rowH)));
+                  setAlvo({ x, row, data: meses.length ? dataDeX(meses, pxPerDay, x) : hoje() });
+                }
+              }}
               onPointerUp={onUp}
-              onPointerLeave={onUp}
+              onPointerLeave={(e) => {
+                onUp(e);
+                setAlvo(null);
+              }}
               onDragOver={(e) => {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = "move";
@@ -1145,6 +1180,22 @@ export const FlowlineChart = ({
                     />
                   </g>
                 ))}
+              {/* Modo Foco: destaca a linha (pavimento) e a coluna (data) sob o mouse */}
+              {foco && alvo && (
+                <g pointerEvents="none">
+                  <rect x={0} y={alvo.row * rowH} width={chartW} height={rowH} fill={ORANGE} opacity={0.1} />
+                  <line x1={0} y1={alvo.row * rowH} x2={chartW} y2={alvo.row * rowH} stroke={ORANGE} strokeWidth={1} opacity={0.6} />
+                  <line x1={0} y1={(alvo.row + 1) * rowH} x2={chartW} y2={(alvo.row + 1) * rowH} stroke={ORANGE} strokeWidth={1} opacity={0.6} />
+                  <rect x={alvo.x - pxPerDay * 2.5} y={0} width={pxPerDay * 5} height={chartH} fill={ORANGE} opacity={0.07} />
+                  <line x1={alvo.x} y1={0} x2={alvo.x} y2={chartH} stroke={ORANGE} strokeWidth={1.2} strokeDasharray="3 3" />
+                  <g transform={`translate(${Math.min(Math.max(alvo.x, 80), chartW - 80)}, ${Math.max(14, alvo.row * rowH - 6)})`}>
+                    <rect x={-78} y={-12} width={156} height={17} rx={8} fill={ORANGE} />
+                    <text x={0} y={0} fill="#fff" fontFamily={FONT} fontSize={10.5} fontWeight="700" textAnchor="middle">
+                      {`${String(rows[alvo.row]?.nome || "").length > 15 ? String(rows[alvo.row].nome).slice(0, 14) + "…" : rows[alvo.row]?.nome || ""} · ${fmtBR(alvo.data)}`}
+                    </text>
+                  </g>
+                </g>
+              )}
             </svg>
           </div>
         </div>
