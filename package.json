@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "start": "node server/index.js",
-    "test": "node scripts/test_pre_deploy.js && node scripts/test_replan_complete.mjs && node scripts/test_fase1_ux.mjs && node scripts/test_fase2_ux.mjs"
+    "test": "node scripts/test_pre_deploy.js && node scripts/test_replan_complete.mjs && node scripts/test_fase1_ux.mjs && node scripts/test_fase2_ux.mjs && node scripts/test_fase3_ux.mjs"
   },
   "dependencies": {
     "@supabase/server": "^1.4.1",
