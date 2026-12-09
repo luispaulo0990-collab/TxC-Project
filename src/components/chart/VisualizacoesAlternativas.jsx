@@ -23,8 +23,10 @@ const Rotulos = ({ T, itens, h }) => (
   </div>
 );
 
-export const VisualizacoesAlternativas = ({ T, estilo, rows, rowIdx, rowH, xOf, chartW, meses, atividades, selId, onSelecionar }) => {
-  const [dataFoto, setDataFoto] = useState(iso(hoje()));
+export const VisualizacoesAlternativas = ({ T, estilo, rows, rowIdx, rowH, xOf, chartW, meses, atividades, selId, onSelecionar, dataFoto: dataFotoProp, setDataFoto: setDataFotoProp }) => {
+  const [dataFotoLocal, setDataFotoLocal] = useState(iso(hoje()));
+  const dataFoto = dataFotoProp ?? dataFotoLocal;
+  const setDataFoto = setDataFotoProp ?? setDataFotoLocal;
   const [dica, setDica] = useState(null); // { a, d, x, y }
   const X = (ms) => xOf(new Date(ms));
   const ativ = useMemo(() => atividades.filter((a) => rowIdx[a.locIniId] != null), [atividades, rowIdx]);
@@ -65,6 +67,20 @@ export const VisualizacoesAlternativas = ({ T, estilo, rows, rowIdx, rowH, xOf, 
     );
   }
 
+  // Tooltip no hover + clique seleciona (abre as especificações); clique no fundo desmarca.
+  const interacao = (a, d) => ({
+    opacity: selId && selId !== a.id ? 0.35 : 0.9,
+    stroke: selId === a.id ? ORANGE : "none",
+    strokeWidth: 2,
+    style: { cursor: "pointer" },
+    onMouseMove: (e) => setDica({ a, d, x: e.clientX, y: e.clientY }),
+    onMouseLeave: () => setDica(null),
+    onClick: (e) => {
+      e.stopPropagation();
+      onSelecionar && onSelecionar(a.id);
+    },
+  });
+
   const gantt = estilo === "gantt";
   const h = gantt ? 26 : rowH;
   const itens = gantt ? ativ.map((a) => a.nome) : rows.map((r) => r.nome);
@@ -79,29 +95,22 @@ export const VisualizacoesAlternativas = ({ T, estilo, rows, rowIdx, rowH, xOf, 
         </div>
         <div className="flex">
           <Rotulos T={T} itens={itens} h={h} />
-          <svg width={chartW} height={H} style={{ display: "block", background: T.surface }}>
+          <svg width={chartW} height={H} style={{ display: "block", background: T.surface }} onClick={() => onSelecionar && onSelecionar(null)}>
             {meses.map((m, i) => <line key={i} x1={m.x0} y1={0} x2={m.x0} y2={H} stroke={T.line} />)}
             {gantt
               ? ativ.map((a, i) => {
                   const x1 = xOf(a.dataIni);
                   const x2 = Math.max(x1 + 3, xOf(a.dataFim));
-                  return (
-                    <g key={a.id}>
-                      <title>{`${a.nome}: ${fmtBR(a.dataIni)} → ${fmtBR(a.dataFim)}`}</title>
-                      <rect x={x1} y={i * h + 5} width={x2 - x1} height={h - 10} rx={3} fill={a.cor} />
-                    </g>
-                  );
+                  const ri = rowIdx[a.locIniId];
+                  const rf = rowIdx[a.locFimId];
+                  const d = { ini: new Date(a.dataIni + "T00:00:00").getTime(), fim: new Date(a.dataFim + "T00:00:00").getTime(), rowLo: Math.min(ri, rf), rowHi: Math.max(ri, rf) };
+                  return <rect key={a.id} x={x1} y={i * h + 5} width={x2 - x1} height={h - 10} rx={3} fill={a.cor} {...interacao(a, d)} />;
                 })
               : ativ.flatMap((a) =>
                   degrausDaAtividade(a, rowIdx).map((d, k) => (
                     <rect key={`${a.id}-${k}`} x={X(d.ini)} y={d.rowLo * h + 2} width={Math.max(2, X(d.fim) - X(d.ini))}
                       height={(d.rowHi - d.rowLo + 1) * h - 4} fill={a.cor}
-                      opacity={selId && selId !== a.id ? 0.35 : 0.9}
-                      stroke={selId === a.id ? ORANGE : "none"} strokeWidth={2}
-                      style={{ cursor: "pointer" }}
-                      onMouseMove={(e) => setDica({ a, d, x: e.clientX, y: e.clientY })}
-                      onMouseLeave={() => setDica(null)}
-                      onClick={() => onSelecionar && onSelecionar(a.id)}
+                      {...interacao(a, d)}
                     />
                   ))
                 )}

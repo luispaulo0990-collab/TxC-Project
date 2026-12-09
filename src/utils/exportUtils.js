@@ -276,10 +276,16 @@ const gerarWorkbook = ({ proj, rows, rowIdx, metrica, pavimentoHoje }) => {
   return wb;
 };
 
-export const exportarExcel = ({ proj, rows, rowIdx, metrica, pavimentoHoje, nomeBase, flash }) => {
+export const exportarExcel = ({ proj, rows, rowIdx, metrica, pavimentoHoje, nomeBase, flash, abaExtra }) => {
   const nome = (nomeBase || proj.nome || "tempo-x-caminho").replace(/[\/\\:*?"<>|]/g, "-");
   try {
     const wb = gerarWorkbook({ proj, rows, rowIdx, metrica, pavimentoHoje });
+    // Visualização alternativa (Gantt/Escadinha/Prédinho): aba extra com os dados do que está na tela, em primeiro lugar
+    if (abaExtra?.linhas?.length) {
+      const ws = XLSX.utils.json_to_sheet(abaExtra.linhas);
+      XLSX.utils.book_append_sheet(wb, ws, abaExtra.nome.slice(0, 31));
+      wb.SheetNames = [abaExtra.nome.slice(0, 31), ...wb.SheetNames.filter((n) => n !== abaExtra.nome.slice(0, 31))];
+    }
     const wbout = XLSX.write(wb, { bookType: "xlsx", type: "array" });
     baixar(
       `${nome}.xlsx`,
