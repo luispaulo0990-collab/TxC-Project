@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 
 import { THEME, FONT, BLACK, DIAS_MES, LABEL_W, HEADER_H } from "./constants/theme";
-import { D, iso, addDays, diffDays, uid, hoje, fmtBR, calcularDiasProdutivos, ajustarFimDeSemanaParaSegunda } from "./utils/dateUtils";
-import { segIntersect } from "./utils/geometryUtils";
+import { criarHistorico, registrarMudanca, desfazer, refazer, atalhoHistorico } from "./utils/historyUtils";
+import { D, iso, addDays, diffDays, uid, hoje, fmtBR, calcularDiasProdutivos, ajustarFimDeSemanaParaSegunda, calcularDataFimPorRitmo } from "./utils/dateUtils";
+import { segIntersect, posicaoRotulo, moverRotuloAoLongoDaLinha } from "./utils/geometryUtils";
 import { storage } from "./utils/storageUtils";
 import { buildSVG, exportarPNG, exportarExcel, exportarModeloReplanejamento } from "./utils/exportUtils";
 import { processarArquivoImportacao, aplicarImportacaoAoProjeto, exportarModeloAtividades, exportarModeloAvanco, gerarCorAleatoria } from "./utils/importUtils";
@@ -1000,18 +1001,23 @@ export default function App() {
   /* ─── Ações de Atividades ───────────────────────────────────── */
   const upA = (id, patch) => {
     if (!permissoes.podeEditar) return;
-    setProj((p) => ({
-      ...p,
-      atividades: p.atividades.map((a) => {
+    setProj((p) => {
+      let mudou = false;
+      const atividades = p.atividades.map((a) => {
         if (a.id !== id) return a;
         const updated = { ...a, ...patch };
         if (patch.dataIni) updated.dataIni = iso(ajustarFimDeSemanaParaSegunda(patch.dataIni));
         if (patch.dataFim) updated.dataFim = iso(ajustarFimDeSemanaParaSegunda(patch.dataFim));
         if (patch.realIni) updated.realIni = iso(ajustarFimDeSemanaParaSegunda(patch.realIni));
         if (patch.realFim) updated.realFim = iso(ajustarFimDeSemanaParaSegunda(patch.realFim));
+        // Sem diferença real (ex.: clique sem arrastar): mantém o mesmo objeto,
+        // evitando passo vazio no Ctrl+Z e salvamento desnecessário.
+        if (Object.keys(updated).every((k) => updated[k] === a[k])) return a;
+        mudou = true;
         return updated;
-      }),
-    }));
+      });
+      return mudou ? { ...p, atividades } : p;
+    });
   };
 
   const sel = proj ? (proj.atividades.find((a) => a.id === selId) || null) : null;
@@ -1112,6 +1118,83 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  /* ─── Desfazer / Refazer (Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z) ──────
+   * Observa cada mudança de `proj` e guarda a versão anterior.
+   * O histórico vale só para a sessão e zera ao trocar/reabrir a obra. */
+  const histRef = useRef(criarHistorico());
+  const projAnteriorRef = useRef(null);
+  const aplicandoHistRef = useRef(false);
+  const [histInfo, setHistInfo] = useState({ desfazer: 0, refazer: 0 });
+  const sincronizarHistInfo = useCallback(() => {
+    const h = histRef.current;
+    setHistInfo((prev) =>
+      prev.desfazer === h.passado.length && prev.refazer === h.futuro.length
+        ? prev
+        : { desfazer: h.passado.length, refazer: h.futuro.length }
+    );
+  }, []);
+
+  useEffect(() => {
+    const anterior = projAnteriorRef.current;
+    projAnteriorRef.current = proj;
+    if (aplicandoHistRef.current) {
+      aplicandoHistRef.current = false;
+      return;
+    }
+    if (!proj || !anterior || anterior.id !== proj.id) {
+      histRef.current = criarHistorico();
+      sincronizarHistInfo();
+      return;
+    }
+    if (anterior === proj) return;
+    // Um arraste inteiro (do clique ao soltar) vira um único passo.
+    histRef.current = registrarMudanca(histRef.current, anterior, { grupo: drag.current || null });
+    sincronizarHistInfo();
+  }, [proj, sincronizarHistInfo]);
+
+  // Ao sair/entrar no editor (inclusive reabrir a mesma obra), começa do zero.
+  useEffect(() => {
+    histRef.current = criarHistorico();
+    sincronizarHistInfo();
+  }, [tela, sincronizarHistInfo]);
+
+  const aplicarHistorico = useCallback(
+    (acao) => {
+      if (!permissoes.podeEditar || !proj || drag.current) return;
+      const fn = acao === "refazer" ? refazer : desfazer;
+      const r = fn(histRef.current, proj);
+      if (!r) {
+        flash(acao === "refazer" ? "Nada para refazer" : "Nada para desfazer");
+        return;
+      }
+      histRef.current = r.hist;
+      aplicandoHistRef.current = r.projeto !== proj;
+      setProj(r.projeto);
+      if (selId && !r.projeto.atividades?.some((a) => a.id === selId)) setSelId(null);
+      sincronizarHistInfo();
+      flash(acao === "refazer" ? "Alteração refeita" : "Alteração desfeita");
+    },
+    [permissoes.podeEditar, proj, selId, flash, sincronizarHistInfo]
+  );
+
+  const histKeyRef = useRef(null);
+  histKeyRef.current = (e) => {
+    if (tela !== "editor" || !proj) return;
+    const acao = atalhoHistorico(e);
+    if (!acao) return;
+    const el = e.target;
+    const tag = el?.tagName;
+    // Em campos de texto, mantém o desfazer nativo do navegador.
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable) return;
+    e.preventDefault();
+    aplicarHistorico(acao);
+  };
+  useEffect(() => {
+    const onKey = (e) => histKeyRef.current?.(e);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   /* ─── Importação de Planilha Excel / CSV ─────────────────────── */
   const abrirImport = (tipo) => {
     if (!permissoes.podeImportar) {
@@ -1181,10 +1264,10 @@ export default function App() {
       if (!a) return;
       const m = metrica(a);
       const nLoc = Math.max(1, m.nLoc);
-      const vel = Math.max(0.05, Number(novaVelocidade) || 1);
-      const dias = Math.max(1, Math.round((nLoc * DIAS_MES) / vel));
-      const novaDataFim = iso(ajustarFimDeSemanaParaSegunda(addDays(D(a.dataIni), dias)));
-      upA(id, { dataFim: novaDataFim });
+      // Mesma base (dias produtivos) usada em metrica().ritmoMes — antes somava dias corridos,
+      // o que fazia o ritmo exibido sair ~40% acima do pedido e os botões "pularem".
+      const novaDataFim = iso(calcularDataFimPorRitmo(D(a.dataIni), D(a.dataFim), nLoc, novaVelocidade, DIAS_MES));
+      if (novaDataFim !== a.dataFim) upA(id, { dataFim: novaDataFim });
     },
     [proj?.atividades, metrica, upA, permissoes.podeEditar]
   );
@@ -1210,6 +1293,13 @@ export default function App() {
     setSelId(a.id);
     if (!permissoes.podeEditar) {
       // Perfil de membro: apenas seleciona a atividade para inspeção
+      return;
+    }
+    if (modo === "rotulo") {
+      // Arraste do texto ao longo da linha: guarda o vetor da linha (em px) e a posição inicial.
+      const lx = xOf(D(a.dataFim)) - xOf(D(a.dataIni));
+      const ly = yMid(a.locFimId) - yMid(a.locIniId);
+      drag.current = { id: a.id, modo, x0: e.clientX, y0: e.clientY, lx, ly, r0: posicaoRotulo(a) };
       return;
     }
     const m = metrica(a);
@@ -1242,6 +1332,11 @@ export default function App() {
   const onMove = (e) => {
     const g = drag.current;
     if (!g) return;
+    if (g.modo === "rotulo") {
+      const r = moverRotuloAoLongoDaLinha(g.r0, e.clientX - g.x0, e.clientY - g.y0, g.lx, g.ly);
+      upA(g.id, { rotuloPos: r });
+      return;
+    }
     const snap = snapWeek ? 7 : 1;
     const dd = Math.round((e.clientX - g.x0) / pxPerDay / snap) * snap;
     const dr = Math.round((e.clientY - g.y0) / rowH);
@@ -1286,7 +1381,7 @@ export default function App() {
       }
     }
 
-    const dur = Math.max(1, diffDaysPlanning(D(nextDi), D(nextDf)));
+    const dur = Math.max(1, calcularDiasProdutivos(D(nextDi), D(nextDf)));
     const iIdx = rowIdx[nextLi] ?? 0;
     const fIdx = rowIdx[nextLf] ?? 0;
     const nLoc = Math.abs(fIdx - iIdx) + 1;
@@ -1302,7 +1397,7 @@ export default function App() {
       di: nextDi,
       df: nextDf,
       ritmoMes,
-      dias: dur,
+      dias: Math.max(1, diffDaysPlanning(D(nextDi), D(nextDf))), // dias corridos (exibição)
       nLoc,
     });
   };
@@ -1828,6 +1923,10 @@ export default function App() {
                 user={user}
                 telaCheia={telaCheia}
                 onAlternarTelaCheia={alternarTelaCheia}
+                onDesfazer={() => aplicarHistorico("desfazer")}
+                onRefazer={() => aplicarHistorico("refazer")}
+                qtdDesfazer={histInfo.desfazer}
+                qtdRefazer={histInfo.refazer}
               />
 
               {/* Barra de Status e Alertas */}

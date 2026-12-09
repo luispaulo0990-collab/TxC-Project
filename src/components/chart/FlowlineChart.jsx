@@ -12,8 +12,8 @@ import {
   INK,
   DIAS_MES,
 } from "../../constants/theme";
-import { D, fmtBR, diffDays, hoje } from "../../utils/dateUtils";
-import { contraste } from "../../utils/geometryUtils";
+import { D, fmtBR, diffDays, hoje, calcularDiasProdutivos } from "../../utils/dateUtils";
+import { contraste, posicaoRotulo } from "../../utils/geometryUtils";
 import {
   AlertTriangle,
   Eye,
@@ -31,6 +31,8 @@ import {
   LogIn,
   Expand,
   Minimize,
+  Undo2,
+  Redo2,
 } from "lucide-react";
 
 // ── Flags de Exibição de Linhas Temporais ──
@@ -130,6 +132,10 @@ export const FlowlineChart = ({
   user = null,
   telaCheia = false,
   onAlternarTelaCheia,
+  onDesfazer,
+  onRefazer,
+  qtdDesfazer = 0,
+  qtdRefazer = 0,
 }) => {
   const dataHoje = hoje();
   const xHoje = xOf(dataHoje);
@@ -240,6 +246,32 @@ export const FlowlineChart = ({
                   <Plus size={12} />
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Desfazer / Refazer (Ctrl+Z / Ctrl+Y) */}
+          {podeEditar && onDesfazer && (
+            <div
+              className="flex items-center rounded-lg px-1 py-0.5"
+              style={{ background: T.raised, border: `1px solid ${T.line}` }}
+            >
+              {[
+                { key: "desfazer", Icon: Undo2, onClick: onDesfazer, qtd: qtdDesfazer, title: "Desfazer (Ctrl+Z)" },
+                { key: "refazer", Icon: Redo2, onClick: onRefazer, qtd: qtdRefazer, title: "Refazer (Ctrl+Y)" },
+              ].map(({ key, Icon, onClick, qtd, title }) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-label={title}
+                  onClick={onClick}
+                  disabled={!qtd}
+                  className="p-1 rounded hover:bg-black/5 transition-colors cursor-pointer disabled:cursor-default"
+                  style={{ color: T.muted, opacity: qtd ? 1 : 0.35 }}
+                  title={title}
+                >
+                  <Icon size={13} />
+                </button>
+              ))}
             </div>
           )}
 
@@ -791,11 +823,15 @@ export const FlowlineChart = ({
                   const ang = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
                   const mx = x1 + (x2 - x1) * 0.5;
                   const my = y1 + (y2 - y1) * 0.5 - 5;
+                  // Posição do texto ao longo da linha (arrastável; padrão = meio)
+                  const rotR = posicaoRotulo(a);
+                  const lx = x1 + (x2 - x1) * rotR;
+                  const ly = y1 + (y2 - y1) * rotR - 5;
 
                   const iIdx = rowIdx[a.locIniId] ?? 0;
                   const fIdx = rowIdx[a.locFimId] ?? 0;
                   const nLoc = Math.abs(fIdx - iIdx) + 1;
-                  const durDias = Math.max(1, diffDays(D(a.dataIni), D(a.dataFim)));
+                  const durDias = Math.max(1, calcularDiasProdutivos(D(a.dataIni), D(a.dataFim)));
                   const ritmoMes = (nLoc / durDias) * DIAS_MES;
 
                   // Cálculo do Ponto de Avanço Físico
@@ -936,8 +972,8 @@ export const FlowlineChart = ({
                       {/* Rótulo com o nome da atividade ao longo da linha */}
                       {pxPerDay > 2.2 && (
                         <text
-                          x={mx}
-                          y={my}
+                          x={lx}
+                          y={ly}
                           fill={a.cor}
                           fontFamily={FONT}
                           fontSize={12}
@@ -946,16 +982,17 @@ export const FlowlineChart = ({
                           strokeWidth={2.5}
                           paintOrder="stroke fill"
                           textAnchor="middle"
-                          style={{ cursor: "pointer", userSelect: "none" }}
-                          onPointerDown={(e) => onDown(e, a, "move")}
+                          style={{ cursor: podeEditar ? "grab" : "pointer", userSelect: "none" }}
+                          onPointerDown={(e) => onDown(e, a, "rotulo")}
                           onPointerMove={onMove}
                           onPointerUp={onUp}
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelId(a.id);
                           }}
-                          transform={`rotate(${ang} ${mx} ${my})`}
+                          transform={`rotate(${ang} ${lx} ${ly})`}
                         >
+                          {podeEditar && <title>Arraste para mudar a posição do texto na linha</title>}
                           {a.nome}
                         </text>
                       )}

@@ -210,3 +210,28 @@ export function adicionarDiasProdutivos(dataIni, diasProdutivos) {
 
   return cur;
 }
+
+/**
+ * Calcula a nova data final de uma atividade LINHA para atingir um ritmo (pav/mês).
+ * Usa a MESMA base de dias produtivos que a métrica exibida (calcularDiasProdutivos),
+ * para que o ritmo mostrado após o ajuste seja o ritmo pedido.
+ *
+ * Se o arredondamento não mudar a data, anda 1 dia produtivo na direção pedida
+ * (mais rápido = encurta, mais lento = alonga), para o botão sempre ter efeito.
+ *
+ * @returns {Date} nova data final (sempre um dia produtivo)
+ */
+export function calcularDataFimPorRitmo(dataIni, dataFimAtual, nLoc, ritmoMes, diasMes = 20) {
+  const n = Math.max(1, Number(nLoc) || 1);
+  const vel = Math.max(0.05, Number(ritmoMes) || 1);
+  const diasAlvo = Math.max(1, Math.round((n * diasMes) / vel));
+  const diasAtuais = dataFimAtual ? calcularDiasProdutivos(dataIni, dataFimAtual) : null;
+
+  let dias = diasAlvo;
+  if (diasAtuais != null && dias === diasAtuais) {
+    const ritmoAtual = (n / Math.max(1, diasAtuais)) * diasMes;
+    if (vel > ritmoAtual + 1e-9) dias = Math.max(1, diasAtuais - 1);
+    else if (vel < ritmoAtual - 1e-9) dias = diasAtuais + 1;
+  }
+  return adicionarDiasProdutivos(dataIni, dias);
+}
