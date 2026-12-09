@@ -23,8 +23,9 @@ const Rotulos = ({ T, itens, h }) => (
   </div>
 );
 
-export const VisualizacoesAlternativas = ({ T, estilo, rows, rowIdx, rowH, xOf, chartW, meses, atividades }) => {
+export const VisualizacoesAlternativas = ({ T, estilo, rows, rowIdx, rowH, xOf, chartW, meses, atividades, selId, onSelecionar }) => {
   const [dataFoto, setDataFoto] = useState(iso(hoje()));
+  const [dica, setDica] = useState(null); // { a, d, x, y }
   const X = (ms) => xOf(new Date(ms));
   const ativ = useMemo(() => atividades.filter((a) => rowIdx[a.locIniId] != null), [atividades, rowIdx]);
 
@@ -94,14 +95,33 @@ export const VisualizacoesAlternativas = ({ T, estilo, rows, rowIdx, rowH, xOf, 
               : ativ.flatMap((a) =>
                   degrausDaAtividade(a, rowIdx).map((d, k) => (
                     <rect key={`${a.id}-${k}`} x={X(d.ini)} y={d.rowLo * h + 2} width={Math.max(2, X(d.fim) - X(d.ini))}
-                      height={(d.rowHi - d.rowLo + 1) * h - 4} fill={a.cor} opacity={0.85}>
-                      <title>{a.nome}</title>
-                    </rect>
+                      height={(d.rowHi - d.rowLo + 1) * h - 4} fill={a.cor}
+                      opacity={selId && selId !== a.id ? 0.35 : 0.9}
+                      stroke={selId === a.id ? ORANGE : "none"} strokeWidth={2}
+                      style={{ cursor: "pointer" }}
+                      onMouseMove={(e) => setDica({ a, d, x: e.clientX, y: e.clientY })}
+                      onMouseLeave={() => setDica(null)}
+                      onClick={() => onSelecionar && onSelecionar(a.id)}
+                    />
                   ))
                 )}
           </svg>
         </div>
       </div>
+      {dica && (
+        <div className="fixed pointer-events-none px-2.5 py-1.5 rounded-lg text-[11px] shadow-lg"
+          style={{ left: dica.x + 14, top: dica.y + 14, zIndex: 60, background: INK, color: "#fff", maxWidth: 260 }}>
+          <div className="font-bold flex items-center gap-1.5">
+            <i style={{ width: 9, height: 9, background: dica.a.cor, display: "inline-block", borderRadius: 2 }} />
+            {dica.a.nome}
+          </div>
+          <div style={{ opacity: 0.8 }}>
+            {dica.d.rowLo === dica.d.rowHi ? rows[dica.d.rowLo]?.nome : `${rows[dica.d.rowHi]?.nome} → ${rows[dica.d.rowLo]?.nome}`}
+            {" · "}{fmtBR(iso(new Date(dica.d.ini)))} → {fmtBR(iso(new Date(dica.d.fim)))}
+          </div>
+          <div style={{ opacity: 0.6, marginTop: 2 }}>Clique para ver as especificações</div>
+        </div>
+      )}
     </div>
   );
 };
