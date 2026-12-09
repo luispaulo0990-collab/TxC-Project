@@ -95,7 +95,7 @@ export const Sidebar = ({
       style={{ background: T.panel, borderRight: `1px solid ${T.line}` }}
     >
       {/* Cabeçalho de Abas com Botão de Ocultar */}
-      <div className="flex items-center shrink-0" style={{ borderBottom: `1px solid ${T.line}` }}>
+      <div className="flex items-stretch shrink-0" style={{ height: 40, borderBottom: `1px solid ${T.line}` }}>
         {[
           ["atividades", "Atividades", Layers],
           ["estrutura", "Estrutura", Building2],
@@ -104,7 +104,7 @@ export const Sidebar = ({
           <button
             key={k}
             onClick={() => setTab(k)}
-            className="flex-1 py-2.5 text-[11px] flex items-center justify-center gap-1 transition-colors cursor-pointer"
+            className="flex-1 basis-0 min-w-0 px-1 text-[11px] flex items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer"
             style={{
               color: tab === k ? T.text : T.dim,
               background: tab === k ? T.panel : T.raised,
@@ -112,7 +112,7 @@ export const Sidebar = ({
               fontWeight: tab === k ? 700 : 500,
             }}
           >
-            <Ic size={13} style={{ color: tab === k ? ORANGE : T.dim }} />
+            <Ic size={12} style={{ color: tab === k ? ORANGE : T.dim, flexShrink: 0 }} />
             {l}
           </button>
         ))}
@@ -121,7 +121,7 @@ export const Sidebar = ({
           <button
             onClick={() => setShowActivities(false)}
             title="Ocultar coluna de atividades"
-            className="px-2.5 py-2.5 flex items-center justify-center hover:opacity-75 transition-opacity cursor-pointer border-l"
+            className="px-2 flex items-center justify-center hover:opacity-75 transition-opacity cursor-pointer border-l"
             style={{ borderColor: T.line, color: T.dim }}
           >
             <ChevronLeft size={16} />
