@@ -478,9 +478,9 @@ export const PropertiesPanel = ({
                       className="py-1 text-xs font-semibold rounded-xs transition-colors hover:brightness-95"
                       style={{
                         ...NUM,
-                        background: Math.abs(m.ritmoMes - v) < 0.05 ? ORANGE : T.panel,
-                        color: Math.abs(m.ritmoMes - v) < 0.05 ? "#fff" : T.text,
-                        border: `1px solid ${Math.abs(m.ritmoMes - v) < 0.05 ? ORANGE : T.line}`,
+                        background: Math.abs(m.ritmoMes - v) < 0.1 ? ORANGE : T.panel,
+                        color: Math.abs(m.ritmoMes - v) < 0.1 ? "#fff" : T.text,
+                        border: `1px solid ${Math.abs(m.ritmoMes - v) < 0.1 ? ORANGE : T.line}`,
                       }}
                     >
                       {v.toFixed(1)}/mês

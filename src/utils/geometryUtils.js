@@ -26,3 +26,27 @@ export const normalizar = (s) => {
     .toLowerCase()
     .trim();
 };
+
+/* ─── Posição do texto (rótulo) ao longo de uma linha ──────────
+ * `rotuloPos` é uma fração do comprimento da linha: 0 = início, 1 = fim.
+ * Sem valor salvo, o texto fica no meio (0.5), como sempre foi. */
+export const ROTULO_POS_MIN = 0.05;
+export const ROTULO_POS_MAX = 0.95;
+
+export function posicaoRotulo(a) {
+  const v = Number(a?.rotuloPos);
+  if (a?.rotuloPos == null || !Number.isFinite(v)) return 0.5;
+  return Math.min(ROTULO_POS_MAX, Math.max(ROTULO_POS_MIN, v));
+}
+
+/**
+ * Projeta o deslocamento do mouse (dx, dy) sobre a direção da linha (lx, ly)
+ * e devolve a nova fração, limitada para o texto não sair das pontas.
+ */
+export function moverRotuloAoLongoDaLinha(r0, dx, dy, lx, ly) {
+  const comp2 = lx * lx + ly * ly;
+  if (!(comp2 > 0)) return r0;
+  const r = r0 + (dx * lx + dy * ly) / comp2;
+  const limitado = Math.min(ROTULO_POS_MAX, Math.max(ROTULO_POS_MIN, r));
+  return Math.round(limitado * 1000) / 1000;
+}
