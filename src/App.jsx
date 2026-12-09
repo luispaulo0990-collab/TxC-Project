@@ -27,6 +27,7 @@ import { ModalApontarAvanco } from "./components/modals/ModalApontarAvanco";
 import { ModalImportMenu } from "./components/modals/ModalImportMenu";
 import { ModalImportar } from "./components/modals/ModalImportar";
 import { ModalExport } from "./components/modals/ModalExport";
+import { VisualizacoesAlternativas } from "./components/chart/VisualizacoesAlternativas";
 import { ModalGerar } from "./components/modals/ModalGerar";
 import { ModalLinhaPersonalizada } from "./components/modals/ModalLinhaPersonalizada";
 import { ModalReplicar } from "./components/modals/ModalReplicar";
@@ -73,6 +74,7 @@ export default function App() {
   const [exibirRealizado, setExibirRealizado] = useState(true);
   const [exibirCruzamentos, setExibirCruzamentos] = useState(true);
   const [telaCheia, setTelaCheia] = useState(false);
+  const [estiloGrafico, setEstiloGrafico] = useState("txc"); // txc | gantt | escadinha | predinho
 
   // ─── Modo Tela Cheia ───────────────────────────────────────
   // Coloca o app inteiro em fullscreen do navegador (mesmo comportamento da apresentação).
@@ -1875,6 +1877,19 @@ export default function App() {
 
             {/* Gráfico Central de Linha de Balanço */}
             <div className="flex-1 flex flex-col min-w-0">
+              <div className="flex items-center gap-1 px-3 py-1.5 text-[11px]" style={{ background: T.panel, borderBottom: `1px solid ${T.line}` }}>
+                <span style={{ color: T.dim, fontWeight: 700 }}>ESTILO:</span>
+                {[["txc", "TxC"], ["gantt", "Gantt"], ["escadinha", "Escadinha"], ["predinho", "Prédinho"]].map(([k, l]) => (
+                  <button key={k} type="button" onClick={() => setEstiloGrafico(k)} className="px-2.5 py-0.5 rounded-md font-semibold cursor-pointer"
+                    style={{ background: estiloGrafico === k ? "#FE5000" : T.raised, color: estiloGrafico === k ? "#fff" : T.text, border: `1px solid ${T.line}` }}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+              {estiloGrafico !== "txc" ? (
+                <VisualizacoesAlternativas T={T} estilo={estiloGrafico} rows={rows} rowIdx={rowIdx} rowH={rowH}
+                  xOf={xOf} chartW={chartW} meses={meses} atividades={ativVisiveis} />
+              ) : (
               <FlowlineChart
                 T={T}
                 proj={proj}
@@ -1926,6 +1941,7 @@ export default function App() {
                 ocultarMesesPassados={!!proj.ocultarMesesPassados}
                 onAlternarMesesPassados={alternarMesesPassados}
               />
+              )}
 
               {/* Barra de Status e Alertas */}
               <StatusBar
