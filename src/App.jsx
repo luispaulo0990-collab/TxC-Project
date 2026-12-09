@@ -1888,7 +1888,8 @@ export default function App() {
               </div>
               {estiloGrafico !== "txc" ? (
                 <VisualizacoesAlternativas T={T} estilo={estiloGrafico} rows={rows} rowIdx={rowIdx} rowH={rowH}
-                  xOf={xOf} chartW={chartW} meses={meses} atividades={ativVisiveis} />
+                  xOf={xOf} chartW={chartW} meses={meses} atividades={ativVisiveis}
+                  selId={selId} onSelecionar={(id) => { setSelId(id); setShowProps(true); }} />
               ) : (
               <FlowlineChart
                 T={T}
