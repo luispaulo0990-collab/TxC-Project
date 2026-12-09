@@ -1877,7 +1877,7 @@ export default function App() {
 
             {/* Gráfico Central de Linha de Balanço */}
             <div className="flex-1 flex flex-col min-w-0">
-              <div className="flex items-center gap-1 px-3 py-1.5 text-[11px]" style={{ background: T.panel, borderBottom: `1px solid ${T.line}` }}>
+              <div className="flex items-center gap-1 px-3 shrink-0 text-[11px]" style={{ height: 40, background: T.panel, borderBottom: `1px solid ${T.line}` }}>
                 <span style={{ color: T.dim, fontWeight: 700 }}>ESTILO:</span>
                 {[["txc", "TxC"], ["gantt", "Gantt"], ["escadinha", "Escadinha"], ["predinho", "Prédinho"]].map(([k, l]) => (
                   <button key={k} type="button" onClick={() => setEstiloGrafico(k)} className="px-2.5 py-0.5 rounded-md font-semibold cursor-pointer"
