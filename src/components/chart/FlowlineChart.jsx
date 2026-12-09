@@ -33,12 +33,13 @@ import {
   Minimize,
   Undo2,
   Redo2,
+  CalendarClock,
 } from "lucide-react";
 
 // ── Flags de Exibição de Linhas Temporais ──
-// Linha de Hoje mantida aparente; Linhas de Marcos e Realizado tracejado ocultadas
+// Linha de Hoje mantida aparente; Realizado tracejado ocultado.
+// Marcos são exibidos quando a obra tiver marcos cadastrados (aba "Marcos").
 const EXIBIR_LINHA_HOJE = true;
-const EXIBIR_MARCOS = false;
 const EXIBIR_LINHAS_REALIZADO = false;
 const EXIBIR_PONTO_CORTE_HOJE = false;
 
@@ -134,6 +135,9 @@ export const FlowlineChart = ({
   onAlternarTelaCheia,
   onDesfazer,
   onRefazer,
+  marcos = [],
+  ocultarMesesPassados = false,
+  onAlternarMesesPassados,
   qtdDesfazer = 0,
   qtdRefazer = 0,
 }) => {
@@ -209,6 +213,40 @@ export const FlowlineChart = ({
                 }}
               >
                 {exibirCruzamentos ? "ON" : "OFF"}
+              </span>
+            </button>
+          )}
+
+          {/* Ocultar meses passados: preferência salva na obra (vale para todos) */}
+          {onAlternarMesesPassados && (podeEditar || ocultarMesesPassados) && (
+            <button
+              type="button"
+              onClick={podeEditar ? onAlternarMesesPassados : undefined}
+              disabled={!podeEditar}
+              className="px-2.5 py-1 text-xs flex items-center gap-1.5 rounded-lg transition-all font-semibold cursor-pointer disabled:cursor-default"
+              style={{
+                background: ocultarMesesPassados ? "rgba(254, 80, 0, 0.12)" : T.raised,
+                border: `1px solid ${ocultarMesesPassados ? "rgba(254, 80, 0, 0.35)" : T.line}`,
+                color: ocultarMesesPassados ? ORANGE : T.muted,
+              }}
+              title={
+                !podeEditar
+                  ? "Meses passados ocultos nesta obra (definido pelo planejamento)"
+                  : ocultarMesesPassados
+                    ? "Voltar a exibir os meses que já passaram (salvo na obra)"
+                    : "Ocultar os meses que já passaram (salvo na obra, vale para todos)"
+              }
+            >
+              <CalendarClock size={13} style={{ color: ocultarMesesPassados ? ORANGE : T.dim }} />
+              <span>Ocultar meses passados</span>
+              <span
+                className="text-[9px] px-1.5 py-0.2 rounded-full font-bold uppercase tracking-wider"
+                style={{
+                  background: ocultarMesesPassados ? ORANGE : "rgba(0,0,0,0.08)",
+                  color: ocultarMesesPassados ? "#fff" : T.dim,
+                }}
+              >
+                {ocultarMesesPassados ? "ON" : "OFF"}
               </span>
             </button>
           )}
@@ -500,9 +538,17 @@ export const FlowlineChart = ({
                 </g>
               )}
 
-              {EXIBIR_MARCOS && proj.marcos.map((mk) => (
-                <rect key={mk.id} x={xOf(D(mk.data)) - 2} y={26} width={4} height={20} fill={mk.cor} />
-              ))}
+              {marcos.map((mk) => {
+                const xm = xOf(D(mk.dataResolvida));
+                if (xm < 0 || xm > chartW) return null;
+                return (
+                  <g key={mk.id}>
+                    <title>{`${mk.nome} · ${fmtBR(D(mk.dataResolvida))}`}</title>
+                    <line x1={xm} y1={24} x2={xm} y2={HEADER_H} stroke={mk.cor || ORANGE} strokeWidth={1.5} />
+                    <path d={`M${xm} ${HEADER_H - 1} l-5 -7 l5 -7 l5 7 z`} fill={mk.cor || ORANGE} stroke="#fff" strokeWidth={1} />
+                  </g>
+                );
+              })}
             </svg>
           </div>
 
@@ -667,20 +713,32 @@ export const FlowlineChart = ({
                 />
               )}
 
-              {/* Linhas de Marcos (Ocultadas conforme solicitação) */}
-              {EXIBIR_MARCOS && proj.marcos.map((mk) => (
-                <line
-                  key={mk.id}
-                  x1={xOf(D(mk.data))}
-                  y1={0}
-                  x2={xOf(D(mk.data))}
-                  y2={chartH}
-                  stroke={mk.cor}
-                  strokeWidth={1.4}
-                  strokeDasharray="5 3"
-                  opacity={0.8}
-                />
-              ))}
+              {/* Marcos: linha vertical tracejada + nome na vertical, no topo */}
+              {marcos.map((mk) => {
+                const xm = xOf(D(mk.dataResolvida));
+                if (xm < 0 || xm > chartW) return null;
+                const cor = mk.cor || ORANGE;
+                const rotulo = `${mk.nome} · ${fmtBR(D(mk.dataResolvida))}`;
+                return (
+                  <g key={mk.id} pointerEvents="none">
+                    <line x1={xm} y1={0} x2={xm} y2={chartH} stroke={cor} strokeWidth={1.6} strokeDasharray="6 4" opacity={0.9} />
+                    <text
+                      x={xm + 4}
+                      y={6}
+                      fill={cor}
+                      fontFamily={FONT}
+                      fontSize={11}
+                      fontWeight="800"
+                      stroke={T.surface}
+                      strokeWidth={3}
+                      paintOrder="stroke fill"
+                      transform={`rotate(90 ${xm + 4} 6)`}
+                    >
+                      {rotulo}
+                    </text>
+                  </g>
+                );
+              })}
 
               {/* Atividades Modo BLOCO */}
               {ativVisiveis
