@@ -15,19 +15,21 @@ const Eixo = ({ meses, chartW }) => (
   </svg>
 );
 
-const Rotulos = ({ T, itens, h }) => (
+const Rotulos = ({ T, itens, h, destaque = -1 }) => (
   <div className="sticky left-0" style={{ width: LABEL_W, background: T.labelBg, borderRight: `1px solid ${T.line}`, zIndex: 5 }}>
     {itens.map((n, i) => (
-      <div key={i} className="px-2 truncate flex items-center text-[11px]" style={{ height: h, color: T.label, borderBottom: `1px solid ${T.line}` }} title={n}>{n}</div>
+      <div key={i} className="px-2 truncate flex items-center text-[11px]" style={{ height: h, color: T.label, borderBottom: `1px solid ${T.line}`, background: i === destaque ? "rgba(254, 80, 0, 0.18)" : undefined }} title={n}>{n}</div>
     ))}
   </div>
 );
 
-export const VisualizacoesAlternativas = ({ T, estilo, rows, rowIdx, rowH, xOf, chartW, meses, atividades, selId, onSelecionar, dataFoto: dataFotoProp, setDataFoto: setDataFotoProp }) => {
+export const VisualizacoesAlternativas = ({ T, estilo, rows, rowIdx, rowH, xOf, chartW, meses, atividades, selId, onSelecionar, foco = false, exibirRealizado = true, exibirCruzamentos = true, alertas = [], dataFoto: dataFotoProp, setDataFoto: setDataFotoProp }) => {
   const [dataFotoLocal, setDataFotoLocal] = useState(iso(hoje()));
   const dataFoto = dataFotoProp ?? dataFotoLocal;
   const setDataFoto = setDataFotoProp ?? setDataFotoLocal;
   const [dica, setDica] = useState(null); // { a, d, x, y }
+  const [alvo, setAlvo] = useState(null); // modo Foco: { x, row }
+  const pct = (a) => (exibirRealizado ? Math.min(100, Math.max(0, a.avanco || 0)) / 100 : 0);
   const X = (ms) => xOf(new Date(ms));
   const ativ = useMemo(() => atividades.filter((a) => rowIdx[a.locIniId] != null), [atividades, rowIdx]);
 
@@ -49,9 +51,11 @@ export const VisualizacoesAlternativas = ({ T, estilo, rows, rowIdx, rowH, xOf, 
               const a = foto[i];
               return (
                 <div key={r.id} className="flex items-center justify-between px-2 text-[10.5px]" title={a ? a.nome : "sem atividade"}
-                  style={{ height: Math.max(16, Math.min(rowH, 26)), background: a ? a.cor : T.surface, color: a ? "#fff" : T.dim, borderBottom: `1px solid ${T.line}` }}>
+                  onMouseEnter={() => foco && setAlvo({ row: i })} onMouseLeave={() => setAlvo(null)}
+                  style={{ height: Math.max(16, Math.min(rowH, 26)), background: a ? a.cor : T.surface, color: a ? "#fff" : T.dim, borderBottom: `1px solid ${T.line}`,
+                    outline: foco && alvo?.row === i ? `2px solid ${ORANGE}` : "none", outlineOffset: -2 }}>
                   <span className="truncate">{r.nome}</span>
-                  <span className="truncate font-bold ml-2">{a?.nome || ""}</span>
+                  <span className="truncate font-bold ml-2">{a ? `${a.nome}${pct(a) > 0 ? ` (${Math.round(pct(a) * 100)}%)` : ""}` : ""}</span>
                 </div>
               );
             })}
@@ -94,8 +98,14 @@ export const VisualizacoesAlternativas = ({ T, estilo, rows, rowIdx, rowH, xOf, 
           <Eixo meses={meses} chartW={chartW} />
         </div>
         <div className="flex">
-          <Rotulos T={T} itens={itens} h={h} />
-          <svg width={chartW} height={H} style={{ display: "block", background: T.surface }} onClick={() => onSelecionar && onSelecionar(null)}>
+          <Rotulos T={T} itens={itens} h={h} destaque={foco && alvo ? alvo.row : -1} />
+          <svg width={chartW} height={H} style={{ display: "block", background: T.surface }} onClick={() => onSelecionar && onSelecionar(null)}
+            onMouseMove={(e) => {
+              if (!foco) return;
+              const rc = e.currentTarget.getBoundingClientRect();
+              setAlvo({ x: e.clientX - rc.left, row: Math.max(0, Math.min(itens.length - 1, Math.floor((e.clientY - rc.top) / h))) });
+            }}
+            onMouseLeave={() => setAlvo(null)}>
             {meses.map((m, i) => <line key={i} x1={m.x0} y1={0} x2={m.x0} y2={H} stroke={T.line} />)}
             {gantt
               ? ativ.map((a, i) => {
@@ -104,16 +114,37 @@ export const VisualizacoesAlternativas = ({ T, estilo, rows, rowIdx, rowH, xOf, 
                   const ri = rowIdx[a.locIniId];
                   const rf = rowIdx[a.locFimId];
                   const d = { ini: new Date(a.dataIni + "T00:00:00").getTime(), fim: new Date(a.dataFim + "T00:00:00").getTime(), rowLo: Math.min(ri, rf), rowHi: Math.max(ri, rf) };
-                  return <rect key={a.id} x={x1} y={i * h + 5} width={x2 - x1} height={h - 10} rx={3} fill={a.cor} {...interacao(a, d)} />;
+                  return (
+                    <g key={a.id}>
+                      <rect x={x1} y={i * h + 5} width={x2 - x1} height={h - 10} rx={3} fill={a.cor} {...interacao(a, d)} />
+                      {pct(a) > 0 && <rect x={x1} y={i * h + h / 2 - 2} width={(x2 - x1) * pct(a)} height={4} fill="rgba(0,0,0,0.45)" pointerEvents="none" />}
+                    </g>
+                  );
                 })
               : ativ.flatMap((a) =>
-                  degrausDaAtividade(a, rowIdx).map((d, k) => (
-                    <rect key={`${a.id}-${k}`} x={X(d.ini)} y={d.rowLo * h + 2} width={Math.max(2, X(d.fim) - X(d.ini))}
-                      height={(d.rowHi - d.rowLo + 1) * h - 4} fill={a.cor}
-                      {...interacao(a, d)}
-                    />
-                  ))
+                  degrausDaAtividade(a, rowIdx).map((d, k, arr) => {
+                    const w = Math.max(2, X(d.fim) - X(d.ini));
+                    const feito = Math.min(1, Math.max(0, pct(a) * arr.length - k)); // parte executada deste degrau
+                    return (
+                      <g key={`${a.id}-${k}`}>
+                        <rect x={X(d.ini)} y={d.rowLo * h + 2} width={w} height={(d.rowHi - d.rowLo + 1) * h - 4} fill={a.cor} {...interacao(a, d)} />
+                        {feito > 0 && <rect x={X(d.ini)} y={d.rowLo * h + h / 2 - 2} width={w * feito} height={4} fill="rgba(0,0,0,0.45)" pointerEvents="none" />}
+                      </g>
+                    );
+                  })
                 )}
+            {!gantt && exibirCruzamentos && alertas.map((al) => (
+              <g key={al.id} pointerEvents="none">
+                <circle cx={al.x} cy={al.y} r={7.5} fill={T.surface} stroke="#C62828" strokeWidth={1.8} />
+                <path d={`M${al.x - 3},${al.y - 3} L${al.x + 3},${al.y + 3} M${al.x + 3},${al.y - 3} L${al.x - 3},${al.y + 3}`} stroke="#C62828" strokeWidth={1.8} />
+              </g>
+            ))}
+            {foco && alvo && (
+              <g pointerEvents="none">
+                <rect x={0} y={alvo.row * h} width={chartW} height={h} fill={ORANGE} opacity={0.1} />
+                <line x1={alvo.x} y1={0} x2={alvo.x} y2={H} stroke={ORANGE} strokeWidth={1.2} strokeDasharray="3 3" />
+              </g>
+            )}
           </svg>
         </div>
       </div>

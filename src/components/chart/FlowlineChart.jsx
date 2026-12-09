@@ -116,6 +116,7 @@ export const FlowlineChart = ({
   exibirRealizado = true,
   setExibirRealizado,
   exibirCruzamentos = true,
+  corpoAlternativo = null,
   setExibirCruzamentos,
   showActivities = true,
   setShowActivities,
@@ -477,6 +478,8 @@ export const FlowlineChart = ({
         </div>
       </div>
 
+      {/* Gantt / Escadinha / Prédinho usam este mesmo cabeçalho (zoom, altura e botões ON/OFF) */}
+      {corpoAlternativo ? corpoAlternativo({ foco, exibirRealizado, exibirCruzamentos }) : (
       <div className="flex-1 overflow-auto" onClick={() => setSelId(null)}>
         <div style={{ width: LABEL_W + chartW, position: "relative" }}>
           {/* Cabeçalho do Eixo X fixo no topo */}
@@ -1200,6 +1203,7 @@ export const FlowlineChart = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* HUD Flutuante com Feedback em Tempo Real */}
       {dragInfo?.active && (

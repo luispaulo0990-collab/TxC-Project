@@ -1904,20 +1904,14 @@ export default function App() {
                     {l}
                   </button>
                 ))}
-                {estiloGrafico !== "txc" && permissoes.podeExportar && (
-                  <button type="button" onClick={() => setModal("exportar")} title="Exportar esta visualização em Excel (.xlsx) ou Imagem (.png)"
-                    className="ml-auto px-2.5 py-0.5 rounded-md font-semibold cursor-pointer flex items-center gap-1.5"
-                    style={{ background: T.raised, color: T.text, border: `1px solid ${T.line}` }}>
-                    <Download size={12} style={{ color: "#059669" }} /> Exportar
-                  </button>
-                )}
               </div>
-              {estiloGrafico !== "txc" ? (
-                <VisualizacoesAlternativas T={T} estilo={estiloGrafico} rows={rows} rowIdx={rowIdx} rowH={rowH}
-                  xOf={xOf} chartW={chartW} meses={meses} atividades={ativVisiveis} dataFoto={dataFoto} setDataFoto={setDataFoto}
-                  selId={selId} onSelecionar={(id) => { setSelId(id); if (id) setShowProps(true); }} />
-              ) : (
               <FlowlineChart
+                corpoAlternativo={estiloGrafico === "txc" ? null : (op) => (
+                  <VisualizacoesAlternativas T={T} estilo={estiloGrafico} rows={rows} rowIdx={rowIdx} rowH={rowH}
+                    xOf={xOf} chartW={chartW} meses={meses} atividades={ativVisiveis} dataFoto={dataFoto} setDataFoto={setDataFoto}
+                    alertas={alertas} {...op}
+                    selId={selId} onSelecionar={(id) => { setSelId(id); if (id) setShowProps(true); }} />
+                )}
                 T={T}
                 proj={proj}
                 rows={rows}
@@ -1968,7 +1962,6 @@ export default function App() {
                 ocultarMesesPassados={!!proj.ocultarMesesPassados}
                 onAlternarMesesPassados={alternarMesesPassados}
               />
-              )}
 
               {/* Barra de Status e Alertas */}
               <StatusBar
