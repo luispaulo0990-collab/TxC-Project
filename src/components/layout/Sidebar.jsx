@@ -13,8 +13,12 @@ import {
   Trash2,
   Wand2,
   Zap,
+  Flag,
+  Rows3,
 } from "lucide-react";
 import { ORANGE, ERRO, NUM } from "../../constants/theme";
+import { MarcosPanel } from "./MarcosPanel";
+import { TIPO_PERSONALIZADO, locaisDaTorre } from "../../utils/estruturaUtils";
 
 export const Sidebar = ({
   T,
@@ -37,6 +41,8 @@ export const Sidebar = ({
   onAbrirModal,
   onExcluirTorre,
   onAddTorreVazia,
+  onRenomearLinha,
+  onRemoverLinha,
   podeEditar = true,
   podeImportar = true,
 }) => {
@@ -93,11 +99,12 @@ export const Sidebar = ({
         {[
           ["atividades", "Atividades", Layers],
           ["estrutura", "Estrutura", Building2],
+          ["marcos", "Marcos", Flag],
         ].map(([k, l, Ic]) => (
           <button
             key={k}
             onClick={() => setTab(k)}
-            className="flex-1 py-2.5 text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="flex-1 py-2.5 text-[11px] flex items-center justify-center gap-1 transition-colors cursor-pointer"
             style={{
               color: tab === k ? T.text : T.dim,
               background: tab === k ? T.panel : T.raised,
@@ -122,7 +129,9 @@ export const Sidebar = ({
         )}
       </div>
 
-      {tab === "atividades" ? (
+      {tab === "marcos" ? (
+        <MarcosPanel T={T} proj={proj} setProj={setProj} podeEditar={podeEditar} />
+      ) : tab === "atividades" ? (
         <>
           {/* Badge de visualizador quando somente leitura */}
           {!podeEditar && (
@@ -275,6 +284,10 @@ export const Sidebar = ({
 
           {proj?.torres?.map((t) => {
             const n = proj.locais ? proj.locais.filter((l) => l.torreId === t.id).length : 0;
+            // Linhas personalizadas da torre, de cima para baixo
+            const personalizadas = locaisDaTorre(proj.locais, t.id)
+              .reverse()
+              .filter((l) => l.tipo === TIPO_PERSONALIZADO);
             return (
               <div
                 key={t.id}
@@ -315,6 +328,38 @@ export const Sidebar = ({
                   <span>{n} pavimentos</span>
                   {t.origem && <span style={{ color: ORANGE, fontWeight: 700 }}>+{t.offsetDias}d</span>}
                 </div>
+                {personalizadas.length > 0 && (
+                  <div className="mt-2 flex flex-col gap-1">
+                    <span style={{ fontSize: 9.5, letterSpacing: 1, color: T.dim, fontWeight: 700 }}>LINHAS PERSONALIZADAS</span>
+                    {personalizadas.map((l) => (
+                      <div
+                        key={l.id}
+                        className="flex items-center gap-1 px-1.5 py-1 rounded-md"
+                        style={{ background: T.panel, border: `1px solid ${T.line}` }}
+                      >
+                        <Rows3 size={11} style={{ color: ORANGE, flexShrink: 0 }} />
+                        <input
+                          aria-label="Nome da linha personalizada"
+                          value={l.nome}
+                          readOnly={!podeEditar}
+                          onChange={(e) => onRenomearLinha && onRenomearLinha(l.id, e.target.value)}
+                          className="flex-1 min-w-0 text-[11px] bg-transparent outline-none"
+                          style={{ color: T.text }}
+                        />
+                        {podeEditar && onRemoverLinha && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoverLinha(l.id)}
+                            title="Remover linha"
+                            className="p-0.5 hover:opacity-75 cursor-pointer"
+                          >
+                            <Trash2 size={11} style={{ color: T.dim }} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {podeEditar && (
                   <div className="grid grid-cols-2 gap-1.5 mt-2">
                     <button
@@ -330,6 +375,13 @@ export const Sidebar = ({
                       style={{ border: `1px solid ${T.line}`, background: T.panel, color: ORANGE }}
                     >
                       <Zap size={11} /> Macrofluxo
+                    </button>
+                    <button
+                      onClick={() => onAbrirModal({ tipo: "linhaPersonalizada", torreId: t.id })}
+                      className="col-span-2 py-1.5 text-[11px] flex items-center justify-center gap-1 transition-colors hover:brightness-95 rounded-lg cursor-pointer"
+                      style={{ border: `1px dashed ${T.line}`, background: T.panel, color: T.text }}
+                    >
+                      <Plus size={11} /> Linha personalizada
                     </button>
                   </div>
                 )}

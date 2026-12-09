@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 
 import { THEME, FONT, BLACK, DIAS_MES, LABEL_W, HEADER_H } from "./constants/theme";
+import { construirMeses, xDeData, dataDeX } from "./utils/timelineUtils";
+import { inserirLinhaPersonalizada, removerLinhaPersonalizada } from "./utils/estruturaUtils";
+import { resolverMarcos, sincronizarDatasMarcos } from "./utils/marcosUtils";
 import { criarHistorico, registrarMudanca, desfazer, refazer, atalhoHistorico } from "./utils/historyUtils";
 import { D, iso, addDays, diffDays, uid, hoje, fmtBR, calcularDiasProdutivos, ajustarFimDeSemanaParaSegunda, calcularDataFimPorRitmo } from "./utils/dateUtils";
 import { segIntersect, posicaoRotulo, moverRotuloAoLongoDaLinha } from "./utils/geometryUtils";
@@ -25,6 +28,7 @@ import { ModalImportMenu } from "./components/modals/ModalImportMenu";
 import { ModalImportar } from "./components/modals/ModalImportar";
 import { ModalExport } from "./components/modals/ModalExport";
 import { ModalGerar } from "./components/modals/ModalGerar";
+import { ModalLinhaPersonalizada } from "./components/modals/ModalLinhaPersonalizada";
 import { ModalReplicar } from "./components/modals/ModalReplicar";
 import { ModalAbrir } from "./components/modals/ModalAbrir";
 import { ModalReplanejamento } from "./components/modals/ModalReplanejamento";
@@ -812,6 +816,9 @@ export default function App() {
   }, [rows]);
 
   /* ─── Eixo X (Linha do Tempo) ───────────────────────────────── */
+  // Marcos com a data já resolvida (data fixa ou vinculada a uma atividade)
+  const marcosResolvidos = useMemo(() => resolverMarcos(proj), [proj]);
+
   const [t0, t1] = useMemo(() => {
     if (!proj) return [new Date(), new Date()];
     const ds = [];
@@ -820,63 +827,28 @@ export default function App() {
       if (a.realIni) ds.push(D(a.realIni));
       if (a.realFim) ds.push(D(a.realFim));
     });
-    proj.marcos.forEach((m) => ds.push(D(m.data)));
+    marcosResolvidos.forEach((m) => ds.push(D(m.dataResolvida)));
+    let ini;
+    let fim;
     if (!ds.length) {
       const z = D(proj.dataZero);
-      return [z, addDays(z, 180)];
+      ini = z;
+      fim = addDays(z, 180);
+    } else {
+      ini = addDays(new Date(Math.min(...ds.map(Number))), -12);
+      fim = addDays(new Date(Math.max(...ds.map(Number))), 16);
     }
-    return [
-      addDays(new Date(Math.min(...ds.map(Number))), -12),
-      addDays(new Date(Math.max(...ds.map(Number))), 16),
-    ];
-  }, [proj]);
-
-  const meses = useMemo(() => {
-    const MESES_ABR = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-    const out = [];
-    let cur = new Date(t0.getFullYear(), t0.getMonth(), 1);
-    let acumuladoDias = 0;
-
-    while (cur <= t1) {
-      const ano = cur.getFullYear();
-      const mesIdx = cur.getMonth(); // 0 = jan, 11 = dez
-      // Todos os meses (inclusive dezembro e janeiro) exibem 4 semanas de 5 dias = 20 dias.
-      // O planejador decide se planeja ou não atividades no fim/início de ano.
-      const numSemanas = 4;
-      const diasMes = numSemanas * 5;
-
-      const semanas = [];
-      for (let s = 0; s < numSemanas; s++) {
-        semanas.push({
-          n: s + 1,
-          diaOffset: s * 5,
-          xDia: acumuladoDias + s * 5,
-          dias: 5,
-          d: new Date(ano, mesIdx, s * 5 + 1),
-        });
-      }
-
-      const x0 = acumuladoDias * pxPerDay;
-      const x1 = (acumuladoDias + diasMes) * pxPerDay;
-
-      out.push({
-        ano,
-        mes: mesIdx,
-        label: `${MESES_ABR[mesIdx]}/${String(ano).slice(2)}`,
-        dias: diasMes,
-        xDia: acumuladoDias,
-        x0,
-        x1,
-        ini: new Date(ano, mesIdx, 1),
-        fim: new Date(ano, mesIdx, diasMes),
-        semanas,
-      });
-
-      acumuladoDias += diasMes;
-      cur = new Date(ano, mesIdx + 1, 1);
+    // "Ocultar meses passados" (salvo na obra): o eixo começa no mês atual.
+    if (proj.ocultarMesesPassados) {
+      const h = hoje();
+      const inicioMesAtual = new Date(h.getFullYear(), h.getMonth(), 1);
+      if (ini < inicioMesAtual) ini = inicioMesAtual;
+      if (fim < addDays(ini, 60)) fim = addDays(ini, 60);
     }
-    return out;
-  }, [t0, t1, pxPerDay]);
+    return [ini, fim];
+  }, [proj, marcosResolvidos]);
+
+  const meses = useMemo(() => construirMeses(t0, t1, pxPerDay), [t0, t1, pxPerDay]);
 
   const chartW = useMemo(() => {
     if (!meses.length) return 800;
@@ -889,23 +861,7 @@ export default function App() {
   const xOf = useCallback(
     (d) => {
       if (!d || !meses.length) return 0;
-      const dateObj = typeof d === "string" ? D(d) : d;
-      if (isNaN(dateObj.getTime())) return 0;
-      const ano = dateObj.getFullYear();
-      const mes = dateObj.getMonth();
-      const dia = dateObj.getDate();
-
-      const m = meses.find((item) => item.ano === ano && item.mes === mes);
-      if (!m) {
-        if (ano < meses[0].ano || (ano === meses[0].ano && mes < meses[0].mes)) {
-          return 0;
-        }
-        return meses[meses.length - 1].x1;
-      }
-
-      const diaNoMes = Math.min(m.dias, Math.max(1, dia));
-      const offsetDia = diaNoMes - 1;
-      return Math.round((m.xDia + offsetDia) * pxPerDay);
+      return xDeData(meses, pxPerDay, typeof d === "string" ? D(d) : d);
     },
     [meses, pxPerDay]
   );
@@ -913,11 +869,7 @@ export default function App() {
   const dateOfX = useCallback(
     (xPixels) => {
       if (!meses.length) return hoje();
-      const diaTotal = Math.max(0, xPixels / Math.max(0.1, pxPerDay));
-      const m = meses.find((item) => diaTotal >= item.xDia && diaTotal < item.xDia + item.dias) || meses[meses.length - 1];
-      const offsetDia = Math.max(0, Math.min(m.dias - 1, Math.floor(diaTotal - m.xDia)));
-      const targetDate = new Date(m.ano, m.mes, offsetDia + 1);
-      return ajustarFimDeSemanaParaSegunda(targetDate);
+      return ajustarFimDeSemanaParaSegunda(dataDeX(meses, pxPerDay, xPixels));
     },
     [meses, pxPerDay]
   );
@@ -1071,7 +1023,11 @@ export default function App() {
       flash("Acesso somente visualizador: não é possível excluir atividades.");
       return;
     }
-    setProj((p) => ({ ...p, atividades: p.atividades.filter((a) => a.id !== id) }));
+    setProj((p) => ({
+      ...p,
+      marcos: sincronizarDatasMarcos(p.marcos, p.atividades),
+      atividades: p.atividades.filter((a) => a.id !== id),
+    }));
     if (selId === id) setSelId(null);
   };
 
@@ -1088,7 +1044,11 @@ export default function App() {
       itemNome: ativ.nome,
       textoBotao: "Excluir Atividade",
       onConfirmar: () => {
-        setProj((p) => ({ ...p, atividades: p.atividades.filter((a) => a.id !== id) }));
+        setProj((p) => ({
+          ...p,
+          marcos: sincronizarDatasMarcos(p.marcos, p.atividades),
+          atividades: p.atividades.filter((a) => a.id !== id),
+        }));
         if (selId === id) setSelId(null);
         setModalConfirmacao(null);
         flash(`Atividade "${ativ.nome}" excluída.`);
@@ -1176,6 +1136,12 @@ export default function App() {
     },
     [permissoes.podeEditar, proj, selId, flash, sincronizarHistInfo]
   );
+
+  /* ─── Ocultar meses passados (preferência salva na obra) ─────── */
+  const alternarMesesPassados = useCallback(() => {
+    if (!permissoes.podeEditar) return;
+    setProj((p) => (p ? { ...p, ocultarMesesPassados: !p.ocultarMesesPassados } : p));
+  }, [permissoes.podeEditar]);
 
   const histKeyRef = useRef(null);
   histKeyRef.current = (e) => {
@@ -1483,6 +1449,33 @@ export default function App() {
       });
       exportarPNG({ svgString, width: exportW, height: exportH, surfaceColor: T.surface, nomeBase, flash });
     }
+  };
+
+  /* ─── Linhas personalizadas (faixas extras no eixo vertical) ─── */
+  const adicionarLinhaPersonalizada = (torreId, { nome, refLocalId, posicao }) => {
+    if (!permissoes.podeEditar) return;
+    setProj((p) => ({
+      ...p,
+      locais: inserirLinhaPersonalizada(p.locais, { id: uid(), torreId, nome, refLocalId, posicao }),
+    }));
+    setModal(null);
+    flash(`Linha "${nome}" criada`);
+  };
+
+  const renomearLinhaPersonalizada = (localId, nome) => {
+    if (!permissoes.podeEditar) return;
+    setProj((p) => ({ ...p, locais: p.locais.map((l) => (l.id === localId ? { ...l, nome } : l)) }));
+  };
+
+  const removerLinha = (localId) => {
+    if (!permissoes.podeEditar || !proj) return;
+    const r = removerLinhaPersonalizada(proj.locais, proj.atividades, localId);
+    if (!r.ok) {
+      flash(r.motivo);
+      return;
+    }
+    setProj((p) => ({ ...p, locais: p.locais.filter((l) => l.id !== localId) }));
+    flash("Linha removida (Ctrl+Z para desfazer)");
   };
 
   /* ─── Estrutura e Pavimentos ────────────────────────────────── */
@@ -1874,6 +1867,8 @@ export default function App() {
               onAbrirModal={setModal}
               onExcluirTorre={pedirExcluirTorre}
               onAddTorreVazia={addTorreVazia}
+              onRenomearLinha={renomearLinhaPersonalizada}
+              onRemoverLinha={removerLinha}
               podeEditar={permissoes.podeEditar}
               podeImportar={permissoes.podeImportar}
             />
@@ -1927,6 +1922,9 @@ export default function App() {
                 onRefazer={() => aplicarHistorico("refazer")}
                 qtdDesfazer={histInfo.desfazer}
                 qtdRefazer={histInfo.refazer}
+                marcos={marcosResolvidos}
+                ocultarMesesPassados={!!proj.ocultarMesesPassados}
+                onAlternarMesesPassados={alternarMesesPassados}
               />
 
               {/* Barra de Status e Alertas */}
@@ -2029,6 +2027,16 @@ export default function App() {
             })
           }
           onImportarArquivo={importarArquivo}
+        />
+      )}
+
+      {modal?.tipo === "linhaPersonalizada" && permissoes.podeEditar && (
+        <ModalLinhaPersonalizada
+          T={T}
+          proj={proj}
+          torreId={modal.torreId}
+          onClose={() => setModal(null)}
+          onOk={(cfg) => adicionarLinhaPersonalizada(modal.torreId, cfg)}
         />
       )}
 
