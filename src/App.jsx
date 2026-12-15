@@ -425,9 +425,12 @@ export default function App() {
         );
 
         if (!silencioso) flash("Empreendimento salvo no Supabase");
+        return true;
       } catch (err) {
         console.error("Erro ao salvar obra:", err);
-        if (!silencioso) flash(err.message || "Não foi possível salvar na nuvem");
+        // Mesmo no salvamento automático: o usuário precisa saber que a obra não subiu
+        flash(`Não foi possível salvar na nuvem: ${err.message || "erro desconhecido"}`);
+        return false;
       }
     },
     [flash, user, permissoes.podeEditar]
@@ -565,8 +568,9 @@ export default function App() {
       ...novoProjeto,
       user_id: user?.id || null,
     };
+    const ok = await salvar(projetoComUser, true);
+    if (!ok) return; // não abre como se estivesse salva: senão some na próxima listagem
     setProj(projetoComUser);
-    await salvar(projetoComUser, true);
     await listar();
     setSelId(null);
     setFiltroTorre("TODAS");
