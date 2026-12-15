@@ -30,6 +30,14 @@ export const supabasePublic = createClient(supabaseUrl, supabaseAnonKey, {
   },
 });
 
+// O token de acesso expira em ~1h e o Supabase o renova sozinho; mantém a cópia usada nas
+// chamadas à API em dia, senão o servidor trata o usuário como anônimo e recusa salvar obras.
+if (typeof window !== "undefined") {
+  supabasePublic.auth.onAuthStateChange((_event, session) => {
+    if (session?.access_token) sessionStorage.setItem("lob:auth_token", session.access_token);
+  });
+}
+
 // Métodos de autenticação auxiliares
 export const loginComEmail = async (email, password) => {
   const { data, error } = await supabasePublic.auth.signInWithPassword({

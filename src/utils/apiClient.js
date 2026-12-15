@@ -108,6 +108,12 @@ export const apiClient = {
       user_id: effectiveUserId,
     };
 
+    // Garante token válido (getSession renova se expirou, ex.: aba que ficou dormindo)
+    try {
+      const { data } = await supabasePublic.auth.getSession();
+      if (data?.session?.access_token) sessionStorage.setItem('lob:auth_token', data.session.access_token);
+    } catch {}
+
     let proxyError = null;
     try {
       const res = await fetch(apiUrl(`/api/projetos/${encodeURIComponent(projeto.id)}`), {
