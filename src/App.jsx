@@ -7,7 +7,7 @@ import { resolverMarcos, sincronizarDatasMarcos } from "./utils/marcosUtils";
 import { criarHistorico, registrarMudanca, desfazer, refazer, atalhoHistorico } from "./utils/historyUtils";
 import { D, iso, addDays, diffDays, uid, hoje, fmtBR, calcularDiasProdutivos, ajustarFimDeSemanaParaSegunda, calcularDataFimPorRitmo } from "./utils/dateUtils";
 import { segIntersect, posicaoRotulo, moverRotuloAoLongoDaLinha } from "./utils/geometryUtils";
-import { storage } from "./utils/storageUtils";
+import { gravarRascunho, assumirRascunho, removerRascunho, removerRascunhosDaObra, confirmarRascunho, listarRascunhos, duplicarObra } from "./utils/rascunhoUtils";
 import { buildSVG, exportarPNG, exportarExcel, exportarModeloReplanejamento } from "./utils/exportUtils";
 import { processarArquivoImportacao, aplicarImportacaoAoProjeto, exportarModeloAtividades, exportarModeloAvanco, gerarCorAleatoria } from "./utils/importUtils";
 import { calcularStatusAtividade } from "./utils/statusUtils";
@@ -44,6 +44,7 @@ import { obterSessao, logout, supabasePublic, obterPerfilUsuario } from "./utils
 import { lerRetornoLoginDaUrl, concluirLoginMicrosoft } from "./utils/authMicrosoft";
 import { usePermissao } from "./hooks/usePermissao";
 import { ModalConfirmarExclusao } from "./components/modals/ModalConfirmarExclusao";
+import { AvisoNaoSalvo, ModalConflito } from "./components/modals/ObraNaoSalva";
 import { NovidadesTour } from "./components/modals/NovidadesTour";
 import { Loader2, Download } from "lucide-react";
 
@@ -140,6 +141,14 @@ export default function App() {
   const importTipo = useRef("plan"); // plan | avanco | replanejamento
   const drag = useRef(null);
   const saveTimer = useRef(null);
+  const projRef = useRef(null);
+  projRef.current = proj;
+  const salvoRef = useRef(null); // objeto `proj` que já está no banco; diferente de proj = há alteração pendente
+  const [falhaSalvar, setFalhaSalvar] = useState(null); // mensagem enquanto a obra aberta não sobe
+  const [conflito, setConflito] = useState(null); // obra local recusada porque o banco tem versão mais nova
+  const conflitoRef = useRef(null);
+  conflitoRef.current = conflito;
+  const [rascunhos, setRascunhos] = useState([]);
 
   const flash = useCallback((m) => {
     setStatus(m);
@@ -155,14 +164,15 @@ export default function App() {
 
   const listar = useCallback(async () => {
     carregarPastas();
+    setRascunhos(listarRascunhos());
     try {
-      let localIdx = [];
-      try {
-        const r = await storage.get("lob:index");
-        localIdx = r ? JSON.parse(r.value) : [];
-      } catch {}
-
       const serverProjetos = await apiClient.getProjetos();
+      if (!serverProjetos) {
+        // Falha de conexão não é "nenhuma obra": mantém o que já está na tela
+        if (!projRef.current) setFalhaSalvar("Não foi possível carregar a lista de obras. Verifique a conexão e recarregue a página.");
+        return [];
+      }
+      if (!projRef.current) setFalhaSalvar(null);
       const serverLista = Array.isArray(serverProjetos)
         ? serverProjetos.map((item) => {
             const p = item.dados || item;
@@ -181,46 +191,10 @@ export default function App() {
           })
         : [];
 
-      // Obter lista de obras permanentemente excluídas para evitar qualquer ressuscitação
-      let deletedList = [];
-      try {
-        const rDel = await storage.get("lob:deleted_projs");
-        deletedList = rDel ? JSON.parse(rDel.value) : [];
-      } catch {}
-      const deletedSet = new Set(deletedList);
-
-      // Filtrar obras excluídas da lista do servidor
-      const listaFinal = serverLista.filter((x) => !deletedSet.has(x.id));
-      const serverIds = new Set(listaFinal.map((x) => x.id));
-
-      // Limpar cache local de obras que foram excluídas ou não constam mais no servidor
-      for (const locItem of localIdx) {
-        if (!serverIds.has(locItem.id) || deletedSet.has(locItem.id)) {
-          try {
-            await storage.remove(`lob:proj:${locItem.id}`);
-          } catch {}
-        }
-      }
-
-      if (listaFinal.length > 0) {
-        setSalvos(listaFinal);
-        await storage.set(
-          "lob:index",
-          JSON.stringify(listaFinal.map((x) => ({ id: x.id, nome: x.nome, em: x.em, arquivado: x.arquivado })))
-        );
-        for (const item of serverProjetos || []) {
-          if (item.dados && !deletedSet.has(item.id)) {
-            await storage.set(`lob:proj:${item.id}`, JSON.stringify(item.dados));
-          }
-        }
-        return listaFinal;
-      }
-
-      setSalvos([]);
-      return [];
+      setSalvos(serverLista);
+      return serverLista;
     } catch (err) {
       console.warn("Erro ao listar projetos:", err);
-      setSalvos([]);
       return [];
     }
   }, [user]);
@@ -382,7 +356,9 @@ export default function App() {
   }, [authLoading, user, listar, sincronizarPerfil, carregarMacrofluxos]);
 
   const handleLogout = async () => {
+    await salvarPendente();
     await logout();
+    setConflito(null);
     setUser(null);
     setProj(null);
     setTela("home");
@@ -390,51 +366,72 @@ export default function App() {
   };
 
   const salvar = useCallback(
-    async (p, silencioso = false) => {
+    async (p, silencioso = false, opcoes = {}) => {
       if (!p) return;
       if (!permissoes.podeEditar) {
         if (!silencioso) flash("Acesso somente visualizador: alterações não podem ser salvas.");
         return;
       }
+      // Guarda neste navegador ANTES de enviar: só sai daqui quando o banco confirmar
+      const guardado = gravarRascunho(p, apiClient.versaoDaObra(p.id));
+      if (conflitoRef.current && !opcoes.forcar) return false;
       try {
         const projetoComUser = {
           ...p,
           user_id: p.user_id || user?.id || null,
         };
 
-        const savedProject = await apiClient.salvarProjeto(projetoComUser, user?.id);
+        const savedProject = await apiClient.salvarProjeto(projetoComUser, user?.id, opcoes);
         if (!savedProject) {
           throw new Error("Não foi possível sincronizar a obra com o servidor");
         }
 
-        await storage.set(`lob:proj:${p.id}`, JSON.stringify(projetoComUser));
-        let idx = [];
-        try {
-          const r = await storage.get("lob:index");
-          idx = r ? JSON.parse(r.value) : [];
-        } catch {
-          idx = [];
+        confirmarRascunho(p, savedProject.updated_at);
+        if (projRef.current === p) {
+          salvoRef.current = p;
+          setFalhaSalvar(null);
         }
-        const novo = [{ id: p.id, nome: p.nome, em: Date.now() }, ...idx.filter((e) => e.id !== p.id)];
-        await storage.set("lob:index", JSON.stringify(novo));
-        setSalvos((prev) =>
-          novo.map((item) => {
-            const ex = prev.find((x) => x.id === item.id);
-            return ex ? { ...item, nTorres: p.torres?.length ?? ex.nTorres, nAtividades: p.atividades?.length ?? ex.nAtividades } : { ...item, nTorres: p.torres?.length ?? 0, nAtividades: p.atividades?.length ?? 0 };
-          })
-        );
+        setSalvos((prev) => [
+          {
+            ...prev.find((x) => x.id === p.id),
+            id: p.id,
+            nome: p.nome,
+            em: Date.now(),
+            nTorres: p.torres?.length ?? 0,
+            nAtividades: p.atividades?.length ?? 0,
+          },
+          ...prev.filter((x) => x.id !== p.id),
+        ]);
 
         if (!silencioso) flash("Empreendimento salvo no Supabase");
         return true;
       } catch (err) {
         console.error("Erro ao salvar obra:", err);
-        // Mesmo no salvamento automático: o usuário precisa saber que a obra não subiu
-        flash(`Não foi possível salvar na nuvem: ${err.message || "erro desconhecido"}`);
+        if (err.code === "CONFLITO") {
+          setConflito(p);
+          return false;
+        }
+        // Aviso fixo (não some sozinho): o usuário precisa saber que a obra não subiu
+        setFalhaSalvar(
+          `Não foi possível salvar na nuvem: ${err.message || "erro desconhecido"}. ` +
+            (guardado ? "Suas alterações estão guardadas neste navegador." : "NÃO feche esta aba.")
+        );
         return false;
       }
     },
     [flash, user, permissoes.podeEditar]
   );
+
+  /** Envia o que ainda não subiu. Retorna false se a obra aberta continua sem salvar. */
+  const salvarPendente = async () => {
+    clearTimeout(saveTimer.current);
+    if (!permissoes.podeEditar) return true;
+    // Repete enquanto houver edição feita durante o próprio envio
+    while (projRef.current && projRef.current !== salvoRef.current) {
+      if (!(await salvar(projRef.current, true))) return false;
+    }
+    return true;
+  };
 
   const handleSalvarApontamentoAvanco = useCallback(
     async (atividadeId, novoAvanco, apontamentoData) => {
@@ -490,8 +487,7 @@ export default function App() {
           user
         );
 
-        await salvar(projAtualizado, true);
-        flash(`Avanço de "${ativ.nome}" (${novoAvanco}%) e mão de obra gravados no banco!`);
+        if (await salvar(projAtualizado, true)) flash(`Avanço de "${ativ.nome}" (${novoAvanco}%) e mão de obra gravados no banco!`);
       } catch (err) {
         console.error("Erro ao sincronizar apontamento:", err);
         flash("Apontamento registrado localmente.");
@@ -501,62 +497,93 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!proj) return;
-    clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => salvar(proj, true), 1200);
+    // Sem alteração pendente não há o que enviar: abrir uma obra não pode regravá-la
+    if (!proj || proj === salvoRef.current || conflito) return;
+    const enviar = async () => {
+      const ok = await salvar(proj, true);
+      // Falhou: tenta de novo sozinho enquanto a obra seguir aberta sem novas edições
+      if (ok === false && projRef.current === proj && !conflitoRef.current) {
+        clearTimeout(saveTimer.current);
+        saveTimer.current = setTimeout(enviar, 30000);
+      }
+    };
+    saveTimer.current = setTimeout(enviar, 1200);
     return () => clearTimeout(saveTimer.current);
-  }, [proj, salvar]);
+  }, [proj, salvar, conflito]);
+
+  // Fechar/recarregar a aba (ou o portal remover o iframe, que só dispara pagehide) com
+  // alteração pendente: guarda o rascunho e, quando possível, pede confirmação
+  useEffect(() => {
+    const aoSair = (e) => {
+      const p = projRef.current;
+      if (!p || p === salvoRef.current || !permissoes.podeEditar) return;
+      gravarRascunho(p, apiClient.versaoDaObra(p.id));
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", aoSair);
+    window.addEventListener("pagehide", aoSair);
+    return () => {
+      window.removeEventListener("beforeunload", aoSair);
+      window.removeEventListener("pagehide", aoSair);
+    };
+  }, [permissoes.podeEditar]);
+
+  /** Carrega a obra do banco, ou o rascunho deste navegador se houver alteração que não subiu. */
+  const carregarObra = async (id) => {
+    let serverProj;
+    let aberta;
+    do {
+      if (!(await salvarPendente())) return false;
+      aberta = projRef.current;
+      serverProj = await apiClient.getProjeto(id);
+    } while (permissoes.podeEditar && projRef.current !== aberta); // editou durante a busca: envia antes de trocar
+    const rascunho = permissoes.podeEditar ? assumirRascunho(id) : null;
+    const dados = rascunho?.dados || serverProj?.dados;
+    if (!dados) {
+      flash("Empreendimento não encontrado ou sem conexão");
+      return false;
+    }
+    // Com a base do rascunho, o salvamento detecta se outra pessoa alterou a obra nesse meio tempo
+    const base = rascunho ? rascunho.base : serverProj.updated_at;
+    if (base) apiClient.definirVersaoDaObra(id, base);
+    salvoRef.current = rascunho ? null : dados;
+    setFalhaSalvar(null);
+    setProj(dados);
+    setSelId(null);
+    return true;
+  };
+
+  const resolverConflito = async (escolha) => {
+    const minha = projRef.current?.id === conflito.id ? projRef.current : conflito;
+    if (escolha === "substituir") {
+      if (await salvar(minha, true, { forcar: true })) setConflito(null);
+      return;
+    }
+    const copia = duplicarObra(minha, `${minha.nome} (minha versão ${fmtBR(hoje())})`);
+    if (!(await salvar(copia, true, { forcar: true }))) {
+      removerRascunho(copia.id); // a original continua guardada no rascunho dela
+      return;
+    }
+    removerRascunho(minha.id);
+    salvoRef.current = minha;
+    setConflito(null);
+    await carregarObra(minha.id);
+    flash(`Sua versão foi salva como "${copia.nome}"`);
+  };
 
   const abrir = async (id) => {
-    try {
-      const serverProj = await apiClient.getProjeto(id);
-      if (serverProj && serverProj.dados) {
-        setProj(serverProj.dados);
-        await storage.set(`lob:proj:${id}`, JSON.stringify(serverProj.dados));
-        setSelId(null);
-        setModal(null);
-        setTela("editor");
-        flash("Empreendimento carregado");
-        return;
-      }
-
-      const r = await storage.get(`lob:proj:${id}`);
-      if (r) {
-        setProj(JSON.parse(r.value));
-        setSelId(null);
-        setModal(null);
-        setTela("editor");
-        flash("Empreendimento aberto");
-      }
-    } catch {
-      flash("Empreendimento não encontrado");
-    }
+    if (!(await carregarObra(id))) return;
+    setModal(null);
+    setTela("editor");
+    flash("Empreendimento carregado");
   };
 
   const selecionarObra = async (id) => {
-    try {
-      const serverProj = await apiClient.getProjeto(id);
-      if (serverProj && serverProj.dados) {
-        setProj(serverProj.dados);
-        await storage.set(`lob:proj:${id}`, JSON.stringify(serverProj.dados));
-        setSelId(null);
-        setFiltroTorre("TODAS");
-        setVista("grafico");
-        setTela("editor");
-        return;
-      }
-
-      const r = await storage.get(`lob:proj:${id}`);
-      if (r) {
-        setProj(JSON.parse(r.value));
-        setSelId(null);
-        setFiltroTorre("TODAS");
-        setVista("grafico");
-        setTela("editor");
-      }
-    } catch {
-      flash("Não foi possível abrir a obra");
-    }
+    if (!(await carregarObra(id))) return;
+    setFiltroTorre("TODAS");
+    setVista("grafico");
+    setTela("editor");
   };
 
   const criarNovaObra = async (novoProjeto) => {
@@ -569,7 +596,13 @@ export default function App() {
       user_id: user?.id || null,
     };
     const ok = await salvar(projetoComUser, true);
-    if (!ok) return; // não abre como se estivesse salva: senão some na próxima listagem
+    if (!ok) {
+      removerRascunho(projetoComUser.id); // o formulário continua aberto para tentar de novo
+      setFalhaSalvar("A obra não foi criada. Verifique a conexão (ou entre novamente) e tente de novo.");
+      return;
+    }
+    salvoRef.current = projetoComUser;
+    setFalhaSalvar(null);
     setProj(projetoComUser);
     await listar();
     setSelId(null);
@@ -586,31 +619,11 @@ export default function App() {
       return;
     }
     try {
-      // 1. Gravar tombstone para garantir que a obra nunca seja recriada por caches residuais
-      try {
-        const rDel = await storage.get("lob:deleted_projs");
-        const delList = rDel ? JSON.parse(rDel.value) : [];
-        if (!delList.includes(id)) {
-          delList.push(id);
-          await storage.set("lob:deleted_projs", JSON.stringify(delList));
-        }
-      } catch {}
-
-      // 2. Limpar todas as chaves de storage locais
-      await storage.remove(`lob:proj:${id}`);
-      try {
-        localStorage.removeItem(`lob:proj:${id}`);
-        sessionStorage.removeItem(`lob:proj:${id}`);
-      } catch {}
-
-      const r = await storage.get("lob:index");
-      const idx = r ? JSON.parse(r.value) : [];
-      const novoIdx = idx.filter((e) => e.id !== id);
-      await storage.set("lob:index", JSON.stringify(novoIdx));
-      setSalvos((prev) => prev.filter((e) => e.id !== id));
-
-      // 3. Exclusão permanente do banco Supabase com cascateamento
+      // Só some da tela depois que o banco confirmar a exclusão
       await apiClient.excluirProjeto(id);
+      removerRascunhosDaObra(id);
+      setRascunhos(listarRascunhos());
+      setSalvos((prev) => prev.filter((e) => e.id !== id));
 
       if (proj?.id === id) {
         setProj(null);
@@ -635,11 +648,7 @@ export default function App() {
       } else {
         const serverP = await apiClient.getProjeto(id);
         p = serverP?.dados || serverP;
-      }
-
-      if (!p) {
-        const r = await storage.get(`lob:proj:${id}`);
-        p = r ? JSON.parse(r.value) : null;
+        if (serverP?.updated_at) apiClient.definirVersaoDaObra(id, serverP.updated_at);
       }
 
       if (!p) {
@@ -654,7 +663,6 @@ export default function App() {
         arquivado_por: arquivar ? (user?.email || user?.nome || "Dev") : null,
       };
 
-      await storage.set(`lob:proj:${id}`, JSON.stringify(atualizado));
       if (proj?.id === id) {
         setProj(atualizado);
       }
@@ -787,9 +795,11 @@ export default function App() {
   };
 
   const voltarParaHome = async () => {
-    if (proj) await salvar(proj, true);
-    await listar();
+    // Não sai do editor com trabalho que não subiu (o aviso fixo explica o motivo)
+    if (!(await salvarPendente())) return;
+    setProj(null);
     setTela("home");
+    await listar();
   };
 
   /* ─── Eixo Y (Pavimentos e Torres) ──────────────────────────── */
@@ -1709,6 +1719,12 @@ export default function App() {
           telaCheia={telaCheia}
           onAlternarTelaCheia={alternarTelaCheia}
         />
+        <AvisoNaoSalvo
+          mensagem={falhaSalvar}
+          rascunhos={permissoes.podeEditar ? rascunhos : []}
+          onAbrir={selecionarObra}
+          onEntrar={user ? null : () => setModal("login")}
+        />
         <NovidadesTour user={user} userRole={userRole} tema={tema} />
         {modal === "login" && (
           <AuthScreen
@@ -2143,6 +2159,14 @@ export default function App() {
           }}
         />
       )}
+      {!conflito && (
+        <AvisoNaoSalvo
+          mensagem={falhaSalvar}
+          onTentar={() => salvar(proj)}
+          onEntrar={() => setModal("login")}
+        />
+      )}
+      {conflito && <ModalConflito T={T} nome={conflito.nome} erro={falhaSalvar} onEscolher={resolverConflito} />}
       <NovidadesTour user={user} userRole={userRole} tema={tema} />
     </div>
   );

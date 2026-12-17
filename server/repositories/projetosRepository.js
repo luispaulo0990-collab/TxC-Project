@@ -36,8 +36,12 @@ export const projetosRepository = {
     return data ?? null;
   },
 
-  /** Upsert de projeto — persiste no Supabase associado ao usuário */
-  async upsert(projeto, userId = null, grupoId = null) {
+  /**
+   * Upsert de projeto — persiste no Supabase associado ao usuário.
+   * Com `base` (updated_at que o cliente carregou), só grava se ninguém salvou depois;
+   * senão lança erro com code 'CONFLITO' em vez de sobrescrever o trabalho de outra pessoa.
+   */
+  async upsert(projeto, userId = null, grupoId = null, base = null) {
     const effectiveUserId = userId || projeto.user_id || null;
     const effectiveGrupoId = grupoId || projeto.grupo_id || null;
 
@@ -56,10 +60,11 @@ export const projetosRepository = {
       updated_at: new Date().toISOString(),
     };
 
-    const { data, error } = await supabaseAdmin
-      .from('projetos')
-      .upsert(payload, { onConflict: 'id' })
-      .select();
+    const tabela = supabaseAdmin.from('projetos');
+    const { data, error } = await (base
+      ? tabela.update(payload).eq('id', projeto.id).eq('updated_at', base)
+      : tabela.upsert(payload, { onConflict: 'id' })
+    ).select();
 
     if (error) {
       console.error('Erro ao salvar projeto no Supabase:', error);
@@ -67,6 +72,9 @@ export const projetosRepository = {
     }
 
     const salvo = data?.[0];
+    if (base && !salvo) {
+      throw Object.assign(new Error('Esta obra foi alterada em outro computador ou aba.'), { code: 'CONFLITO' });
+    }
 
     // Sincronizar atividades na tabela public.atividades com identificação da obra
     try {

@@ -1,5 +1,5 @@
 // src/utils/apiClient.js
-import { supabasePublic } from './supabaseClient';
+import { supabasePublic } from './supabaseClient.js';
 
 const API_BASE_URL = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL)
   ? import.meta.env.VITE_API_URL.replace(/\/$/, '')
@@ -30,7 +30,19 @@ const getCurrentUser = () => {
   }
 };
 
+// updated_at da versão do banco que está aberta neste navegador, por obra
+const versoes = new Map();
+// Salvamentos em fila: um PUT por vez, sempre partindo da versão confirmada pelo anterior
+let filaSalvar = Promise.resolve();
+
+const erroConflito = (msg) =>
+  Object.assign(new Error(msg || 'Esta obra foi alterada em outro computador ou aba.'), { code: 'CONFLITO' });
+
 export const apiClient = {
+  versaoDaObra: (id) => versoes.get(id) || null,
+  definirVersaoDaObra: (id, versao) => versoes.set(id, versao),
+
+  /** Retorna null (e não lista vazia) quando não conseguiu consultar o banco. */
   async getProjetos(filterUserId = null) {
     try {
       const res = await fetch(apiUrl('/api/projetos'), {
@@ -68,7 +80,7 @@ export const apiClient = {
     } catch (err) {
       console.warn('supabasePublic getProjetos exception:', err);
     }
-    return [];
+    return null;
   },
 
   async getProjeto(id) {
@@ -100,7 +112,18 @@ export const apiClient = {
     return null;
   },
 
-  async salvarProjeto(projeto, customUserId = null) {
+  /** Com { forcar: true } grava mesmo que a obra tenha sido alterada por outra pessoa. */
+  salvarProjeto(projeto, customUserId = null, { forcar = false } = {}) {
+    const envio = filaSalvar.then(async () => {
+      const salvo = await this._enviarProjeto(projeto, customUserId, forcar ? null : versoes.get(projeto.id));
+      if (salvo?.updated_at) versoes.set(projeto.id, salvo.updated_at);
+      return salvo;
+    });
+    filaSalvar = envio.catch(() => {});
+    return envio;
+  },
+
+  async _enviarProjeto(projeto, customUserId, base) {
     const user = getCurrentUser();
     const effectiveUserId = customUserId || projeto.user_id || user?.id || null;
     const projetoComUser = {
@@ -116,7 +139,8 @@ export const apiClient = {
 
     let proxyError = null;
     try {
-      const res = await fetch(apiUrl(`/api/projetos/${encodeURIComponent(projeto.id)}`), {
+      const query = base ? `?base=${encodeURIComponent(base)}` : '';
+      const res = await fetch(apiUrl(`/api/projetos/${encodeURIComponent(projeto.id)}${query}`), {
         method: 'PUT',
         headers: getAuthHeaders(),
         body: JSON.stringify(projetoComUser)
@@ -125,6 +149,7 @@ export const apiClient = {
         const errJson = await res.json().catch(() => null);
         throw new Error(errJson?.error || 'Acesso negado: você não tem permissão para alterar esta obra.');
       }
+      if (res.status === 409) throw erroConflito();
       if (res.ok) {
         const data = await res.json();
         if (data) return data;
@@ -133,7 +158,7 @@ export const apiClient = {
         proxyError = new Error(`Proxy error (${res.status}): ${errText}`);
       }
     } catch (err) {
-      if (err.message && err.message.includes('Acesso negado')) {
+      if (err.code === 'CONFLITO' || err.message?.includes('Acesso negado')) {
         throw err;
       }
       proxyError = err;
@@ -150,10 +175,17 @@ export const apiClient = {
         dados: projetoComUser,
         updated_at: new Date().toISOString(),
       };
-      const { data, error } = await supabasePublic
-        .from('projetos')
-        .upsert(payload, { onConflict: 'id' })
-        .select();
+      const tabela = supabasePublic.from('projetos');
+      const { data, error } = await (base
+        ? tabela.update(payload).eq('id', projeto.id).eq('updated_at', base)
+        : tabela.upsert(payload, { onConflict: 'id' })
+      ).select();
+      if (base && !error && !data?.length) {
+        // Nenhuma linha gravada: versão mais nova no banco, ou sessão sem permissão (RLS não dá erro)
+        const { data: atual } = await supabasePublic.from('projetos').select('updated_at').eq('id', projeto.id).maybeSingle();
+        if (atual?.updated_at === base) throw new Error('sua sessão expirou ou não tem permissão para alterar esta obra');
+        throw erroConflito();
+      }
       if (!error && data && data.length > 0) {
         const salvo = data[0];
 
@@ -227,7 +259,7 @@ export const apiClient = {
       }
     } catch (err) {
       console.error('Falha ao salvar no Supabase direto:', err);
-      if (proxyError) {
+      if (proxyError && err.code !== 'CONFLITO') {
         throw proxyError;
       }
       throw err;
