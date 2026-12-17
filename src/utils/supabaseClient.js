@@ -79,11 +79,14 @@ export const obterPerfilUsuario = async (authUser) => {
   if (!authUser || !authUser.id) return authUser;
   try {
     // 1. Buscar na tabela public.profiles pelo ID (UUID)
-    let { data: profile } = await supabasePublic
+    let { data: profile, error } = await supabasePublic
       .from("profiles")
       .select("id, email, nome, role")
       .eq("id", authUser.id)
       .maybeSingle();
+
+    // Falha de conexão não é "sem cargo": rebaixar para member pararia os salvamentos em silêncio
+    if (error) throw error;
 
     // 2. Fallback: buscar por email caso o ID no auth não bata diretamente
     if (!profile && authUser.email) {

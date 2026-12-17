@@ -77,9 +77,11 @@ router.put('/:id', async (req, res) => {
     }
 
     const projetoData = { ...req.body, id: req.params.id };
-    const saved = await projetosRepository.upsert(projetoData, userId);
+    const base = typeof req.query.base === 'string' ? req.query.base : null;
+    const saved = await projetosRepository.upsert(projetoData, userId, null, base);
     res.json(saved);
   } catch (err) {
+    if (err.code === 'CONFLITO') return res.status(409).json({ error: err.message });
     console.error('Error saving projeto:', err);
     res.status(500).json({ error: err.message });
   }
