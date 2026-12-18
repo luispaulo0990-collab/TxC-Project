@@ -561,7 +561,7 @@ export function HomeScreen({
   onLogout, onSelecionarObra, onNovaObra, onExcluirObra, onArquivarObra,
   onAbrirLogin, telaCheia = false, onAlternarTelaCheia,
   pastas = [], vinculosPasta = {},
-  onCriarPasta, onRenomearPasta, onExcluirPasta, onMoverObras,
+  onCriarPasta, onRenomearPasta, onExcluirPasta, onMoverObras, onRecuperarObras,
 }) {
   const [filtroAba, setFiltroAba] = useState("ativas"); // "ativas" | "arquivadas" | "todas"
   const [pastaAtualId, setPastaAtualId] = useState(null);
@@ -812,6 +812,12 @@ export function HomeScreen({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            {podeExcluir && onRecuperarObras && !pastaAtual && (
+              <Btn T={T} variant="ghost" size="sm" onClick={onRecuperarObras} title="Ver e recuperar obras excluídas">
+                <ArchiveRestore size={14} />
+                Recuperar obras
+              </Btn>
+            )}
             {podeMover && onCriarPasta && (
               <Btn
                 T={T} variant="secondary" size="sm" onClick={() => setModalPasta("criar")}

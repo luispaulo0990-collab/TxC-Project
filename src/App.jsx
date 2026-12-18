@@ -35,6 +35,7 @@ import { ModalReplicar } from "./components/modals/ModalReplicar";
 import { ModalAbrir } from "./components/modals/ModalAbrir";
 import { ModalReplanejamento } from "./components/modals/ModalReplanejamento";
 import { ModalNovaObra } from "./components/modals/ModalNovaObra";
+import { ModalRecuperarObras } from "./components/modals/ModalRecuperarObras";
 import { ModalAplicarMacrofluxo } from "./components/modals/ModalAplicarMacrofluxo";
 import { HomeScreen } from "./components/views/HomeScreen";
 import { AuthScreen } from "./components/views/AuthScreen";
@@ -1716,6 +1717,7 @@ export default function App() {
           onRenomearPasta={renomearPasta}
           onExcluirPasta={pedirExcluirPasta}
           onMoverObras={moverObrasParaPasta}
+          onRecuperarObras={permissoes.podeExcluir ? () => setModal("recuperarObras") : null}
           telaCheia={telaCheia}
           onAlternarTelaCheia={alternarTelaCheia}
         />
@@ -1737,6 +1739,16 @@ export default function App() {
               setModal(null);
               listar();
               flash(`Login realizado como ${loggedUser.perfil?.nome || loggedUser.email}`);
+            }}
+          />
+        )}
+        {modal === "recuperarObras" && permissoes.podeExcluir && (
+          <ModalRecuperarObras
+            T={T}
+            onClose={() => setModal(null)}
+            onRecuperada={async (msg) => {
+              await listar();
+              flash(msg);
             }}
           />
         )}

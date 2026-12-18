@@ -550,6 +550,19 @@ export const apiClient = {
     }
   },
 
+  /* ─── Obras excluídas (cópia guardada pelo histórico; só Dev) ─── */
+  async obrasExcluidas() {
+    const { data, error } = await supabasePublic.rpc('obras_excluidas');
+    if (error) throw new Error(error.message || 'Não foi possível listar as obras excluídas.');
+    return data || [];
+  },
+
+  async restaurarObraExcluida(historicoId) {
+    const { data, error } = await supabasePublic.rpc('restaurar_obra_excluida', { p_historico_id: historicoId });
+    if (error) throw new Error(error.message || 'Não foi possível recuperar a obra.');
+    return data;
+  },
+
   /* ─── Pastas de obras (tela inicial) ─────────────────────────── */
   async getPastas() {
     try {
