@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { projetosRepository } from '../repositories/projetosRepository.js';
 import { optionalJwtMiddleware } from '../middleware/jwtMiddleware.js';
 import { supabaseAdmin } from '../../src/utils/supabaseClient.js';
+import { backupObra } from '../backup/sharepoint.js';
 
 const router = Router();
 router.use(optionalJwtMiddleware);
@@ -79,6 +80,7 @@ router.put('/:id', async (req, res) => {
     const projetoData = { ...req.body, id: req.params.id };
     const base = typeof req.query.base === 'string' ? req.query.base : null;
     const saved = await projetosRepository.upsert(projetoData, userId, null, base);
+    await backupObra({ ...projetoData, ...saved });
     res.json(saved);
   } catch (err) {
     if (err.code === 'CONFLITO') return res.status(409).json({ error: err.message });
@@ -103,6 +105,7 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'ID do projeto é obrigatório' });
     }
     const saved = await projetosRepository.upsert(projetoData, userId);
+    await backupObra({ ...projetoData, ...saved });
     res.status(201).json(saved);
   } catch (err) {
     console.error('Error creating projeto:', err);
